@@ -2190,11 +2190,315 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "DEFENSIVE OK"
 '''
 
+# ---------------------------------------------------------------------------------------------
+# Death Knight (own Lua states): login (Blood and Unholy), rune engine, TankCore taunt/defensives.
+# ---------------------------------------------------------------------------------------------
+DKCOMMON = r'''
+function npcGuid(id) return string.format("0xF1300%05X000001", id) end
+ME = { name = "Kahuchan", class = "DEATHKNIGHT" }
+TANKY = { name = "Tanky", class = "WARRIOR" }
+BLOOD_SET = { "dcmd", "grip", "ibf", "vb", "rt", "ams", "rs", "it", "ps", "pest", "ds", "hs", "bb", "dnd", "how", "bt", "dc", "erw" }
+UNHOLY_SET = { "garg", "bone", "raise", "army", "it", "ps", "pest", "bs", "ss", "dc", "how", "erw", "bt", "dnd", "bb", "gfrenzy" }
+function B(k) return FRAMES["ClassHelperBuff_" .. k] end
+-- rune state: cd[i] = seconds left on rune i, types[i] = current type (4 = Death); fires RUNE_POWER_UPDATE
+function runes(cd, types) RUNE_CD = cd or {}; RUNE_TYPES = types or {}; FireEvent("RUNE_POWER_UPDATE", 1) end
+function dkState() return M.DkState(GetTime()) end
+function dkReco() upd(2); OUT[#OUT + 1] = "DKNOTE " .. tostring(M.dkReco) .. " " .. tostring(M.dkNote); return M.dkReco, M.dkNote end
+function st(k) return M.buttons[k] and M.buttons[k].state end
+function cl(ev, dstGUID, dstName, spell, amount)
+  FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, ev, TARGETGUID or "GUID-boss", "Boss", 0xa48, dstGUID, dstName, 0x514, spell, S(spell) or "?", 1, "DEBUFF", amount)
+end
+function boss(npc, name, target) TARGETGUID, TARGETNAME, TARGETTARGET = npcGuid(npc), name, target end
+function dkBase()
+  INCOMBAT = true
+  AURAS.player, DEBUFFS, THREAT = {}, { player = {} }, {}
+  COOLDOWNS, COOLDOWN_DURATION, RANGE, USABLE, SPELL_RANGE, BOSSES = {}, {}, {}, {}, {}, {}
+  TARGET_HP, PLAYER_HP, NOTARGET, INSTANCE, PLAYER_RP = 100, nil, nil, nil, 50
+  TARGETNAME, TARGETGUID, TARGETTARGET = "Training Dummy", nil, nil
+  RAID = { ME, TANKY }
+  for k in pairs(M.lastCastAt) do M.lastCastAt[k] = nil end
+  runes({})
+end
+function endCombat() INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd() end
+'''
+
+# Blood DK at login: buttons, macros, buff bar (presence, horn, runeforge), options, slash commands, modes.
+DK_LOGIN = r'''
+upd()
+check(M.CLASS == "DEATHKNIGHT" and M.activeRota == "blood", "Blood DK at login: " .. tostring(M.activeRota))
+checkNoMage("deathknight")
+check(FRAMES.ClassHelperButton_seal == nil and FRAMES.ClassHelperButton_hor == nil and FRAMES.ClassHelperBuff_pal_seal == nil, "no paladin frames")
+local o = opts()
+check(o.args.paladin.hidden() == true and o.args.paladinProtTaunt.hidden() == true and o.args.palret.hidden() == true, "paladin options hidden")
+for _, g in ipairs({ "deathknight", "dkBlood", "dkBloodTaunt", "dkBloodDef", "dkUnholy" }) do check(o.args[g].hidden() == false, "DK option group shown: " .. g) end
+check(ClassHelperFrame.__shown, "rotation bar shown")
+for _, k in ipairs(BLOOD_SET) do check(shown(k), "Blood button shown: " .. k) end
+for _, k in ipairs({ "garg", "bone", "raise", "army", "ss", "bs", "gfrenzy", "mob", "drw", "upres" }) do check(not shown(k), "not in the Blood set: " .. k) end
+-- fixed macros, names from GetSpellInfo
+check(macro("dcmd"):find("/cast [@target,harm,nodead] " .. S(56222), 1, true), "Dark Command on the hostile target: " .. macro("dcmd"))
+check(macro("grip"):find("/cast [@target,harm,nodead] " .. S(49576), 1, true), "Death Grip on the hostile target")
+check(macro("hs"):find("/cast " .. S(55262), 1, true), "Heart Strike known: hs button casts it")
+check(macro("rs") == "#showtooltip " .. S(56815) .. "\n/cast " .. S(56815), "Rune Strike button: " .. macro("rs"))
+check(not macro("it"):find("/use 10", 1, true), "no mage gloves line in DK macros")
+KNOWN[55262] = false; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(macro("hs"):find("/cast " .. S(49930), 1, true), "Heart Strike unknown: Blood Strike: " .. macro("hs"))
+KNOWN[55262] = nil; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+-- buff bar
+for _, k in ipairs({ "dk_presence", "dk_horn", "flask", "food", "dk_forge" }) do check(buffShown(k), "Blood buff entry shown: " .. k) end
+for _, k in ipairs({ "dk_bone", "dk_ghoul", "dk_diseases", "dk_desolation" }) do check(not buffShown(k), "Unholy-only buff entry hidden: " .. k) end
+check(B("flask").flaskKey == "stoneblood", "Blood flask: Stoneblood (even before Frost Presence): " .. tostring(B("flask").flaskKey))
+check(B("dk_presence").__attr.spell == S(48263), "presence button casts Frost Presence: " .. tostring(B("dk_presence").__attr.spell))
+check(isRed(B("dk_presence")) and isRed(B("dk_horn")) and isGrey(B("dk_forge")), "no presence/horn: red, no weapon: grey")
+PLAYER_FORM = 48266; upd(); check(isRed(B("dk_presence")), "Blood Presence as tank: red")
+PLAYER_FORM = 48263; upd(); check(isGreen(B("dk_presence")), "Frost Presence: green")
+AURAS.player = { { S(58646), 0, GetTime() + 300, 58646 } }; upd(); check(isGreen(B("dk_horn")), "Strength of Earth counts as Horn of Winter")
+AURAS.player = { { S(57623), 0, GetTime() + 100, 57623 } }; upd(); check(isGreen(B("dk_horn")), "Horn of Winter green")
+EQUIPPED[16] = "|Hitem:49623:3847:0:0:0:0:0:0|h[x]|h"; upd(); check(isGreen(B("dk_forge")), "Stoneskin Gargoyle on a tank: green")
+EQUIPPED[16] = "|Hitem:49623:3368:0:0:0:0:0:0|h[x]|h"; upd(); check(isYellow(B("dk_forge")), "Fallen Crusader on a tank: yellow")
+EQUIPPED[16] = "|Hitem:49623:0:0:0:0:0:0:0|h[x]|h"; upd(); check(isRed(B("dk_forge")), "no runeforge: red")
+EQUIPPED[16] = "|Hitem:49623:3847:0:0:0:0:0:0|h[x]|h"
+-- recommendation hook: no rotation yet, info line with runes and runic power
+PLAYER_RP = 35; upd()
+check(M.dkReco == nil and M.dkState and M.dkState.rp == 35, "Blood rotation not written yet: nothing, state built")
+check(M.KR.info.__text:find("B2 U2 F2 D0", 1, true) and M.KR.info.__text:find("RP 35", 1, true), "info line: runes and RP: " .. M.KR.info.__text)
+for _, b in pairs(M.buttons) do check(b.state ~= "glow" and b.state ~= "urgent", "no glow without a rotation") end
+-- slash commands and modes
+local before = #OUT
+Slash("dk"); check(#OUT == before + 5 and OUT[before + 4]:find(S(62158), 1, true), "/ch dk prints the status incl. the runeforge: " .. tostring(OUT[before + 4]))
+Slash("rota unholy"); upd()
+check(M.activeRota == "unholy" and shown("garg") and not shown("dcmd") and buffShown("dk_ghoul") and B("dk_presence").__attr.spell == S(48266), "/ch rota unholy: Unholy set, Blood Presence wanted")
+Slash("rota frost"); upd()
+check(M.activeRota == "dkfrost" and not ClassHelperFrame.__shown and FRAMES.ClassHelperBuffBar.__shown and buffShown("dk_presence"), "/ch rota frost: bar hidden, buff bar stays")
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED"); Slash("rota blut"); upd()
+check(M.activeRota == "dkfrost" and M.rotaPending, "mode change in combat: after combat")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "blood" and ClassHelperFrame.__shown and shown("dcmd"), "after combat: Blood")
+Slash("rota auto"); check(MH.db.profile.dkRotationMode == "auto" and M.activeRota == "blood", "auto: Blood by talents")
+Slash("aoe an"); check(MH.db.profile.dkAoe == true and dkState().aoe, "AoE on"); Slash("aoe aus")
+for _, cmd in ipairs({ "help", "", "rota", "report", "debug on", "debug off", "flask", "analyse start", "analyse stop", "dk", "aoe" }) do Slash(cmd) end
+Slash("aoe aus")
+-- options: valid, texts translated, setters
+local function txt(v) if type(v) == "function" then return v() end return v end
+for _, g in ipairs({ "deathknight", "dkBlood", "dkBloodTaunt", "dkBloodDef", "dkUnholy" }) do
+  OUT[#OUT + 1] = "DKOPT " .. txt(o.args[g].name)
+  for key, a in pairs(o.args[g].args) do
+    local nm = txt(a.name)
+    check(type(nm) == "string" and nm ~= "", "option name: " .. key)
+    OUT[#OUT + 1] = "DKOPT " .. nm .. " | " .. tostring(txt(a.desc) or "")
+    if a.disabled then a.disabled() end
+    if a.values then for _, v in pairs(txt(a.values)) do OUT[#OUT + 1] = "DKOPT   " .. v end end
+  end
+end
+check(MH.db.profile.dkOpener == true and MH.db.profile.dkDsHpPct == 70 and MH.db.profile.dkRtPct == 50 and MH.db.profile.dkVbPct == 40
+  and MH.db.profile.dkIbfPct == 30 and MH.db.profile.dkGargMode == "buffs" and MH.db.profile.dkGargPresence == false, "DK defaults")
+check(MH.db.profile.dkTaunt == true and MH.db.profile.dkT_fester == true and MH.db.profile.dkT_festerN == 6 and MH.db.profile.dkD_breath == true
+  and MH.db.profile.dkD_stomp == false and MH.db.profile.dkD_buffetN == 5, "TankCore defaults with prefix dk")
+check(o.args.dkBloodDef.args.dkD_breath ~= nil and o.args.paladinProtDef.args.palD_breath == nil, "Frost Breath only for the DK")
+o.args.deathknight.args.dkRotationMode.set(nil, "unholy"); check(M.activeRota == "unholy", "mode option switches"); o.args.deathknight.args.dkRotationMode.set(nil, "auto")
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "DK_LOGIN OK"
+'''
+
+# Unholy DK at login: buttons, Gargoyle macro with gloves/trinkets, buff bar (Bone Shield, ghoul,
+# runeforge, diseases, Desolation) and the state fields.
+DK_UNHOLY = r'''
+upd()
+check(M.activeRota == "unholy", "Unholy DK at login: " .. tostring(M.activeRota))
+checkNoMage("deathknight unholy")
+for _, k in ipairs(UNHOLY_SET) do check(shown(k), "Unholy button shown: " .. k) end
+for _, k in ipairs({ "dcmd", "grip", "ibf", "vb", "rt", "ams", "rs", "ds", "hs" }) do check(not shown(k), "Blood-only button hidden: " .. k) end
+for _, k in ipairs({ "dk_presence", "dk_horn", "dk_bone", "dk_ghoul", "flask", "food", "dk_forge", "dk_diseases", "dk_desolation" }) do check(buffShown(k), "Unholy buff entry shown: " .. k) end
+check(B("flask").flaskKey == "endlessrage", "Unholy flask: Endless Rage")
+check(B("dk_presence").__attr.spell == S(48266), "Unholy wants Blood Presence")
+-- Gargoyle: trinkets, gloves with a tinker, racials before the summon
+check(macro("garg") == "#showtooltip " .. S(49206) .. "\n/cast " .. S(49206), "Gargoyle without on-use items: " .. macro("garg"))
+EQUIPPED[13] = "|Hitem:50353|h[x]|h"; EQUIPPED[14] = "|Hitem:50362|h[x]|h"; ITEM_USE[50353] = "Use"
+EQUIPPED[10] = "|Hitem:50000:3604:0:0:0:0:0:0|h[x]|h"
+FireEvent("UNIT_INVENTORY_CHANGED", "player")
+check(macro("garg") == "#showtooltip " .. S(49206) .. "\n/use 10\n/use 13\n/cast " .. S(49206), "Gargoyle: gloves tinker + on-use trinket before the summon: " .. macro("garg"))
+local items = M.dkGargSlots; check(#items == 2 and items[1] == 10 and items[2] == 13, "Gargoyle macro slots recorded")
+SLOT_COOLDOWNS = { [10] = 30, [13] = 0 }; check(M.DkGargItems(), "trinket of the macro ready")
+SLOT_COOLDOWNS = {}
+opts().args.dkUnholy.args.dkGargGloves.set(nil, false)
+check(macro("garg") == "#showtooltip " .. S(49206) .. "\n/use 13\n/cast " .. S(49206), "gloves option off: " .. macro("garg"))
+INCOMBAT = true; opts().args.dkUnholy.args.dkGargGloves.set(nil, true); check(MH.db.profile.dkGargGloves == false, "gloves option refused in combat")
+INCOMBAT = false; opts().args.dkUnholy.args.dkGargGloves.set(nil, true)
+EQUIPPED[10] = "|Hitem:50000:0:0:0:0:0:0:0|h[x]|h"; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+check(not macro("garg"):find("/use 10", 1, true), "gloves without use effect: no /use 10")
+EQUIPPED[10], EQUIPPED[13], EQUIPPED[14], ITEM_USE = nil, nil, nil, {}
+FireEvent("UNIT_INVENTORY_CHANGED", "player")
+-- buff bar
+PET = false; upd(); check(isRed(B("dk_ghoul")) and B("dk_ghoul").__attr.spell == S(46584), "no ghoul: red, click raises it")
+PET = true; upd(); check(isGreen(B("dk_ghoul")), "ghoul out: green")
+PET_DEAD = true; upd(); check(isRed(B("dk_ghoul")) and not dkState().ghoul, "dead ghoul: red"); PET_DEAD = nil
+check(isRed(B("dk_bone")), "Bone Shield missing: red")
+AURAS.player = { { S(49222), 3, GetTime() + 200, 49222 } }; upd(); check(isGreen(B("dk_bone")) and dkState().boneShieldCharges == 3, "Bone Shield up, charges")
+check(isGrey(B("dk_desolation")), "Desolation not talented: grey")
+TALENTS = { { tab = 3, id = 66799, rank = 5 }, { tab = 3, id = 49208, rank = 3 } }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(isRed(B("dk_desolation")), "Desolation talented, buff missing: red")
+local St = dkState(); check(St.desolationTalent == 5 and St.reaping == 3, "talent ranks by name: Desolation 5, Reaping 3")
+AURAS.player[#AURAS.player + 1] = { S(66803), 0, GetTime() + 20, 66803 }; upd(); check(isYellow(B("dk_desolation")), "Desolation up (20 s): yellow")
+check(dkState().desolation, "state: Desolation")
+check(isRed(B("dk_diseases")), "no diseases: red")
+DEBUFFS.target = { { S(55095), 0, GetTime() + 12, 55095 }, { S(55078), 0, GetTime() + 9, 55078 } }; upd()
+check(isYellow(B("dk_diseases")), "both diseases (9 s left): yellow")
+St = dkState(); check(St.ff and St.bp and math.abs(St.bpRemain - 9) < 0.5 and St.diseases, "state: diseases with remaining time")
+DEBUFFS.target = { { S(55095), 0, GetTime() + 12, 55095, "raid2" }, { S(55078), 0, GetTime() + 9, 55078 } }; upd()
+check(isRed(B("dk_diseases")) and not dkState().ff, "another DK's Frost Fever doesn't count")
+NOTARGET = true; upd(); check(isGrey(B("dk_diseases")), "no target: grey"); NOTARGET = nil; DEBUFFS.target = nil
+EQUIPPED[16] = "|Hitem:49623:3368:0:0:0:0:0:0|h[x]|h"; upd(); check(isGreen(B("dk_forge")), "Fallen Crusader: green")
+EQUIPPED[16] = "|Hitem:49623:3369:0:0:0:0:0:0|h[x]|h"; upd(); check(isYellow(B("dk_forge")), "Cinderglacier: yellow")
+EQUIPPED[16] = "|Hitem:49623:3370:0:0:0:0:0:0|h[x]|h"; upd(); check(isRed(B("dk_forge")), "Razorice on Unholy: red")
+check(M.DkRuneforgeStatus("dkfrost") == true, "Razorice for Frost: ok")
+EQUIPPED[16] = nil
+-- state: glyph, lust, proc, presence
+check(not dkState().glyphDisease, "no Glyph of Disease")
+GLYPHS[2] = 63334; FireEvent("PLAYER_TALENT_UPDATE"); check(dkState().glyphDisease, "Glyph of Disease found")
+AURAS.player = { { S(2825), 0, GetTime() + 40, 2825 }, { S(71401), 0, GetTime() + 10, 71401 } }; FireEvent("UNIT_AURA", "player")
+St = dkState(); check(St.lust and St.procUp and St.procName == S(71401), "state: Bloodlust and a Gargoyle proc")
+PLAYER_FORM = 48266; check(dkState().presence == "blood", "state: Blood Presence"); PLAYER_FORM = nil
+check(M.dkReco == nil, "Unholy rotation not written yet")
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "DK_UNHOLY OK"
+'''
+
+# Rune engine: cost/ETA math with Death runes, the GetSpellCooldown rune quirk, real cooldowns,
+# runic power, look-ahead, button visuals.
+RUNES = r'''
+dkBase(); INCOMBAT = false
+local IT, PS, DS, HS, DND, GF, DC, RS = 49909, 49921, 49924, 55262, 49938, 63560, 49895, 56815
+local St = dkState()
+check(St.runes.ready.B == 2 and St.runes.ready.U == 2 and St.runes.ready.F == 2 and St.runes.ready.D == 0, "all runes ready")
+check(M.DkAvail(St, IT) == 0 and M.DkAvail(St, DND) == 0, "IT and DnD castable now")
+-- slots 3/4 Unholy, 5/6 Frost recharging
+runes({ nil, nil, 4, 6, 3, 8 }); St = dkState()
+check(St.runes.ready.U == 0 and St.runes.ready.F == 0 and St.runes.ready.B == 2, "Unholy and Frost down")
+check(math.abs(M.DkAvail(St, IT) - 3) < 0.01, "IT: the sooner Frost rune (3 s): " .. tostring(M.DkAvail(St, IT)))
+check(math.abs(M.DkAvail(St, DS) - 4) < 0.01, "DS: max of Frost 3 s and Unholy 4 s: " .. tostring(M.DkAvail(St, DS)))
+check(math.abs(M.DkAvail(St, DND) - 4) < 0.01, "DnD: Blood ready, Unholy 4 s")
+check(math.abs(M.DkRuneETA({ F = 2 }, St.runes) - 8) < 0.01, "two Frost runes: never one rune twice (8 s)")
+-- Death runes pay any type; the best assignment wins, fewer Death runes on a tie
+runes({ nil, 5, 4, 6, 3, 8 }, { 4 }); St = dkState()
+check(St.runes.ready.D == 1 and St.runes.total.D == 1 and St.deathRunes == 1 and St.runes.total.B == 1, "slot 1 is a ready Death rune")
+local eta, deaths = M.DkRuneETA(M.DK_RUNE_COST[IT], St.runes)
+check(eta == 0 and deaths == 1, "IT now with the Death rune")
+eta, deaths = M.DkRuneETA(M.DK_RUNE_COST[DS], St.runes)
+check(math.abs(eta - 3) < 0.01 and deaths == 1, "DS: Frost 3 s + Death rune for Unholy (not Death for Frost + Unholy 4 s): " .. tostring(eta))
+runes({}, { 4 }); St = dkState()
+eta, deaths = M.DkRuneETA(M.DK_RUNE_COST[HS], St.runes)
+check(eta == 0 and deaths == 0, "HS with Blood and Death ready: the Blood rune, the Death rune is kept")
+-- right after login the type may be unknown: base type
+runes({}, { [5] = false }); St = dkState(); check(St.runes[5].type == 3 and St.runes.total.F == 2, "unknown rune type: slot base type (Frost)")
+-- RUNE_POWER_UPDATE invalidates the cache within the same time stamp
+runes({}); St = dkState(); check(St.runes.ready.F == 2, "ready")
+RUNE_CD = { [5] = 2, [6] = 2 }; check(M.DkRunes(GetTime()).ready.F == 2, "cached until the event")
+FireEvent("RUNE_POWER_UPDATE", 5); check(M.DkRunes(GetTime()).ready.F == 0, "RUNE_POWER_UPDATE: rescan")
+-- the client reports the rune recharge as the spell's cooldown: ignored for rune spells
+runes({ [5] = 7 }); COOLDOWNS[S(IT)] = 7; COOLDOWN_DURATION[S(IT)] = 10; St = dkState()
+check(M.DkAvail(St, IT) == 0, "GetSpellCooldown shows the rune recharge, a Frost rune is ready: IT now")
+check(M.SpellCD(IT) > 5, "(the generic cooldown would wrongly say 7 s)")
+COOLDOWNS, COOLDOWN_DURATION = {}, {}
+-- real cooldowns stay: DnD 30 s
+COOLDOWNS[S(DND)] = 20; COOLDOWN_DURATION[S(DND)] = 30; St = dkState()
+check(math.abs(M.DkAvail(St, DND) - 20) < 0.01, "DnD on its real cooldown: 20 s")
+COOLDOWNS[S(DND)] = 8; COOLDOWN_DURATION[S(DND)] = 10; St = dkState()
+check(M.DkAvail(St, DND) == 0, "DnD with a 10 s 'cooldown' (rune recharge): ready")
+COOLDOWNS, COOLDOWN_DURATION = {}, {}
+-- Ghoul Frenzy: 10 s real cooldown, same length as a rune recharge: from the own cast
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(GF)); St = dkState()
+check(M.DkAvail(St, GF) > 9, "Ghoul Frenzy just cast: 10 s cooldown from the cast")
+SetNow(GetTime() + 10.1); St = dkState(); check(M.DkAvail(St, GF) == 0, "Ghoul Frenzy after 10 s: ready")
+-- a plain rune spell has no just-cast guard: the second Icy Touch of the opener right away
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(IT)); runes({ [5] = 10 }); St = dkState()
+check(M.DkAvail(St, IT) == 0, "IT just cast, the other Frost rune ready: IT again")
+-- runic power and usability
+runes({}); PLAYER_RP = 30; St = dkState(); check(M.DkAvail(St, DC) == nil, "Death Coil with 30 RP: not castable")
+PLAYER_RP = 40; St = dkState(); check(M.DkAvail(St, DC) == 0, "Death Coil with 40 RP")
+USABLE[S(RS)] = false; check(M.DkAvail(St, RS) == nil, "Rune Strike not usable (no dodge/parry)"); USABLE = {}
+check(M.DkAvail(St, RS) == 0, "Rune Strike usable")
+RANGE.target = 0; check(M.DkAvail(St, IT, "target") == nil, "out of range"); RANGE = {}
+KNOWN[HS] = false; check(M.DkAvail(St, HS) == nil, "unknown spell"); KNOWN[HS] = nil
+-- look-ahead
+runes({ nil, nil, nil, nil, 0.2, 0.25 }); St = dkState(); check(M.DkReady(St, IT), "Frost rune in 0.2 s: ready within the look-ahead")
+runes({ nil, nil, nil, nil, 0.5, 0.6 }); St = dkState(); check(not M.DkReady(St, IT) and M.DkReady(St, IT, nil, 0.6), "0.5 s: not yet (custom look-ahead 0.6: yes)")
+-- button visuals: rune ETA and the GCD, not the client's rune "cooldown"
+runes({ nil, nil, nil, nil, 0.2, 0.25 }); M.MarkRecommended("it"); check(st("it") == "prep", "IT 0.2 s away: blue")
+runes({}); M.MarkRecommended("it"); check(st("it") == "glow", "IT ready: green")
+COOLDOWNS[S(IT)] = 1.0; COOLDOWN_DURATION[S(IT)] = 1.5; M.MarkRecommended("it"); check(st("it") == "prep", "GCD running: blue")
+COOLDOWNS, COOLDOWN_DURATION = {}, {}
+runes({ [5] = 6, [6] = 6 }); COOLDOWNS[S(IT)] = 6; COOLDOWN_DURATION[S(IT)] = 10; M.MarkRecommended("ds")
+check(st("ds") == "prep" and math.abs(M.DkButtonRemain(DS) - 6) < 0.01, "DS needs Frost (6 s): blue, 6 s")
+COOLDOWNS, COOLDOWN_DURATION = {}, {}; runes({}); M.MarkRecommended(nil)
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "RUNES OK"
+'''
+
+# Blood tank on TankCore: Dark Command, Death Grip fallback, threat, settings prefix "dk",
+# defensive moments mapped to IBF / AMS, side highlight.
+DK_TANKCORE = r'''
+upd(); check(M.activeRota == "blood", "Blood")
+dkBase(); FireEvent("PLAYER_REGEN_DISABLED")
+INSTANCE = { type = "raid", difficulty = 2, dynamic = 0 }
+local DCMD, GRIP, GB = 56222, 49576, 72553
+boss(36626, "Fauldarm", TANKY); upd(4)
+DEBUFFS.targettarget = { { S(GB), 6, GetTime() + 90, GB } }
+local k, n = dkReco()
+check(k == "dcmd" and st("dcmd") == "urgent", "FESTER: 6 stacks on the other tank: Dark Command, red: " .. tostring(k) .. " " .. tostring(st("dcmd")))
+check(n:find("Tanky", 1, true) and n:find(S(GB), 1, true), "note names the tank and the debuff: " .. tostring(n))
+COOLDOWNS[S(DCMD)] = 6; k, n = dkReco()
+check(k == "grip" and st("grip") == "urgent" and n:find(S(DCMD), 1, true), "Dark Command on cooldown: Death Grip: " .. tostring(k) .. " " .. tostring(n))
+COOLDOWNS[S(GRIP)] = 30; k, n = dkReco()
+check(k ~= "dcmd" and k ~= "grip" and n:find(S(GB), 1, true), "both on cooldown (6 s / 30 s): hint only: " .. tostring(k) .. " " .. tostring(n))
+COOLDOWNS[S(DCMD)] = 1.8; COOLDOWN_DURATION[S(DCMD)] = 8; k = dkReco()
+check(k == "dcmd" and st("dcmd") == "prep", "Dark Command in 1.8 s: shown blue: " .. tostring(k) .. " " .. tostring(st("dcmd")))
+COOLDOWNS, COOLDOWN_DURATION = {}, {}
+THREAT.target = { true, 3, 100, 100 }; k = dkReco(); check(k ~= "dcmd", "I tank the boss (threat): no taunt: " .. tostring(k)); THREAT = {}
+MH.db.profile.dkT_fester = false; k = dkReco(); check(k ~= "dcmd", "rule off (dk prefix): no taunt")
+check(MH.db.profile.palT_fester == true, "the Paladin's setting is separate")
+MH.db.profile.dkT_fester = true
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(DCMD)); k = dkReco(); check(k ~= "dcmd" and k ~= "grip", "taunt just cast: wait for the boss to turn")
+for p in pairs(M.lastCastAt) do M.lastCastAt[p] = nil end
+DEBUFFS.targettarget = {}; k = dkReco(); check(k == nil, "no stacks: nothing (rotation not written yet): " .. tostring(k))
+endCombat()
+-- defensive moments: Soul Reaper on me and Frost Breath -> Anti-Magic Shell, Saurfang Frenzy -> Icebound Fortitude
+dkBase(); FireEvent("PLAYER_REGEN_DISABLED")
+boss(36597, "Der Lichkönig", ME)
+cl("SPELL_CAST_SUCCESS", "GUID-player", "Kahuchan", 69409)
+k, n = dkReco(); check(k == "ams" and st("ams") == "urgent" and n:find(S(69409), 1, true), "Soul Reaper on me: AMS: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_RP = 10; k = dkReco(); check(k ~= "ams", "AMS needs 20 runic power: " .. tostring(k)); PLAYER_RP = 50
+AURAS.player = { { S(48707), 0, GetTime() + 5, 48707 } }; k = dkReco(); check(k ~= "ams", "AMS already up: " .. tostring(k)); AURAS.player = {}
+endCombat()
+dkBase(); FireEvent("PLAYER_REGEN_DISABLED")
+boss(36853, "Sindragosa", ME); THREAT.target = { true, 3, 100, 100 }
+cl("SPELL_CAST_START", nil, nil, 69649); k = dkReco(); check(k == "ams", "Frost Breath while I tank Sindragosa: AMS: " .. tostring(k))
+THREAT = {}; k = dkReco(); check(k ~= "ams", "Frost Breath, not tanking: nothing: " .. tostring(k))
+endCombat()
+dkBase(); FireEvent("PLAYER_REGEN_DISABLED")
+boss(37813, "Todesbringer Saurfang", ME); THREAT.target = { true, 3, 100, 100 }
+cl("SPELL_AURA_APPLIED", TARGETGUID, "Saurfang", 72737); k = dkReco(); check(k == "ibf" and st("ibf") == "urgent", "Saurfang Frenzy while I tank him: IBF: " .. tostring(k))
+COOLDOWNS[S(48792)] = 60; k = dkReco(); check(k ~= "ibf", "IBF on cooldown: " .. tostring(k)); COOLDOWNS = {}
+MH.db.profile.dkD_frenzy = false; k = dkReco(); check(k ~= "ibf", "moment switched off"); MH.db.profile.dkD_frenzy = true
+check(M.palTank.state ~= M.dkTank.state and M.palProt.moments.frenzy == nil, "the Paladin's tank instance tracks nothing for the DK")
+endCombat()
+-- side highlight next to the main recommendation (Rune Strike)
+dkBase(); INCOMBAT = false
+local orig = M.DkBloodReco
+M.DkBloodReco = function(St) return "it", false, "Test", nil, { { "rs", "glow" } } end
+k, n = dkReco(); check(k == "it" and st("it") == "glow" and st("rs") == "glow" and n == "Test", "main + side highlight: " .. tostring(st("rs")))
+M.DkBloodReco = function(St) return "ds", true, "Test", nil, nil end
+k = dkReco(); check(k == "ds" and st("ds") == "urgent" and st("rs") == "normal", "side highlight gone")
+M.DkBloodReco = orig; upd()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "DK_TANKCORE OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
     ("PALADIN", "{ 5, 11, 55 }", (("retlogin", RETLOGIN), ("ret_rota", RET_ROTA))),
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
+    ("DEATHKNIGHT", "{ 51, 0, 20 }", (("dk_login", DKCOMMON + DK_LOGIN), ("dk_tankcore", DKCOMMON + DK_TANKCORE))),
+    ("DEATHKNIGHT", "{ 0, 17, 54 }", (("dk_unholy", DKCOMMON + DK_UNHOLY), ("runes", DKCOMMON + RUNES))),
 )
 
 GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|gespeichert|Befehle|Ziel|Hose|Eisblock|Feuerball|Kampf|Lauf|keine?|nach|anzeigen|AUS|AN)\b")
@@ -2202,7 +2506,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 

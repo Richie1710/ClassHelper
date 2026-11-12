@@ -74,6 +74,26 @@ local SPELLS = {
   [72451]={"Mutierte Seuche","Mutated Plague"}, [70127]={"Mystischer Puffer","Mystic Buffet"}, [72528]={"Mystischer Puffer","Mystic Buffet"},
   [66331]={"Pf\195\164hlen","Impale"}, [67477]={"Pf\195\164hlen","Impale"}, [69409]={"Seelenernter","Soul Reaper"},
   [72737]={"Raserei","Frenzy"}, [69166]={"Eingeatmete Seuche","Inhaled Blight"}, [66330]={"Wankendes Stampfen","Staggering Stomp"},
+  [69649]={"Frostatem","Frost Breath"},
+  -- Death Knight (max ranks; rank 1 talent spells for talent names)
+  [49909]={"Eisige Ber\195\188hrung","Icy Touch"}, [49921]={"Seuchenhieb","Plague Strike"}, [49924]={"Todessto\195\159","Death Strike"},
+  [55262]={"Herzsto\195\159","Heart Strike"}, [49930]={"Blutsto\195\159","Blood Strike"}, [50842]={"Pestilenz","Pestilence"},
+  [49941]={"Siedendes Blut","Blood Boil"}, [49938]={"Tod und Verfall","Death and Decay"}, [55271]={"Gei\195\159elsto\195\159","Scourge Strike"},
+  [42650]={"Armee der Toten","Army of the Dead"}, [55233]={"Vampirblut","Vampiric Blood"}, [48982]={"Runenzapfer","Rune Tap"},
+  [49005]={"Mal des Blutes","Mark of Blood"}, [49895]={"Todesmantel","Death Coil"}, [56815]={"Runenschlag","Rune Strike"},
+  [48792]={"Eisige Gegenwehr","Icebound Fortitude"}, [48707]={"Antimagische H\195\188lle","Anti-Magic Shell"},
+  [49028]={"Tanzende Runenwaffe","Dancing Rune Weapon"}, [49206]={"Gargoyle beschw\195\182ren","Summon Gargoyle"},
+  [57623]={"Horn des Winters","Horn of Winter"}, [45529]={"Blutzapfer","Blood Tap"}, [47568]={"Runenwaffe erm\195\164chtigen","Empower Rune Weapon"},
+  [56222]={"Dunkler Befehl","Dark Command"}, [49576]={"Todesgriff","Death Grip"}, [49222]={"Knochenschild","Bone Shield"},
+  [46584]={"Totenerweckung","Raise Dead"}, [63560]={"Ghulraserei","Ghoul Frenzy"}, [48743]={"Todespakt","Death Pact"},
+  [48266]={"Blutpr\195\164senz","Blood Presence"}, [48265]={"Unheilige Pr\195\164senz","Unholy Presence"},
+  [55095]={"Frostfieber","Frost Fever"}, [55078]={"Blutseuche","Blood Plague"}, [58646]={"St\195\164rke der Erde","Strength of Earth"},
+  [63334]={"Glyphe der Krankheit","Glyph of Disease"}, [49208]={"Ernte","Reaping"}, [66799]={"Verw\195\188stung","Desolation"},
+  [63583]={"Verw\195\188stung","Desolation"}, [66803]={"Verw\195\188stung","Desolation"}, [2825]={"Kampfrausch","Bloodlust"},
+  [71401]={"Eisiger Zorn","Icy Rage"},
+  [53344]={"Rune des gefallenen Kreuzfahrers","Rune of the Fallen Crusader"}, [53341]={"Rune des Cinderglacier","Rune of Cinderglacier"},
+  [53343]={"Rune des Razorice","Rune of Razorice"}, [62158]={"Rune des Steinhautgargoyles","Rune of the Stoneskin Gargoyle"},
+  [70164]={"Rune des nerubischen Panzers","Rune of the Nerubian Carapace"},
 }
 function GetLocale() return LOCALE end
 function GetSpellInfo(x)
@@ -215,8 +235,36 @@ function UnitCreatureType(u)
 end
 -- mana and target health for the Arcane rotation
 PLAYER_MANA, PLAYER_MANA_MAX, TARGET_HP = 30000, 30000, 100
-function UnitPower(u) if u == "player" then return PLAYER_MANA end return 0 end
-function UnitPowerMax(u) if u == "player" then return PLAYER_MANA_MAX end return 0 end
+-- runic power (power type 6, Death Knight): PLAYER_RP / PLAYER_RP_MAX
+PLAYER_RP, PLAYER_RP_MAX = 0, 100
+function UnitPower(u, t) if u == "player" then if t == 6 then return PLAYER_RP end return PLAYER_MANA end return 0 end
+function UnitPowerMax(u, t) if u == "player" then if t == 6 then return PLAYER_RP_MAX end return PLAYER_MANA_MAX end return 0 end
+-- Death Knight runes: slots 1-2 Blood, 3-4 Unholy, 5-6 Frost (like the client). RUNE_CD[i] = seconds
+-- left (nil/0 = ready), RUNE_DUR = full recharge; RUNE_TYPES[i] = 1 Blood, 2 Unholy, 3 Frost, 4 Death
+-- (nil = the slot's base type, false = not known yet after login: GetRuneType returns nil).
+RUNE_CD, RUNE_TYPES, RUNE_DUR = {}, {}, 10
+function GetRuneCooldown(i)
+  local left = RUNE_CD[i]
+  if left and left > 0 then return now - (RUNE_DUR - left), RUNE_DUR, false end
+  return 0, RUNE_DUR, true
+end
+function GetRuneType(i)
+  local t = RUNE_TYPES[i]
+  if t == false then return nil end
+  return t or math.floor((i + 1) / 2)
+end
+-- glyphs: GLYPHS[socket] = glyph spell ID (enabled, type, spell ID, icon like 3.3.5)
+GLYPHS = {}
+function GetGlyphSocketInfo(i) if GLYPHS[i] then return 1, (i % 2 == 1) and 1 or 2, GLYPHS[i], "icon" end return 1, (i % 2 == 1) and 1 or 2, nil, nil end
+-- talents by name: TALENTS = { { tab = 3, id = 49208, rank = 3 }, ... } (id = the talent's rank 1 spell)
+TALENTS = {}
+function GetNumTalents(tab) local n = 0; for _, t in ipairs(TALENTS) do if t.tab == tab then n = n + 1 end end; return n end
+function GetTalentInfo(tab, i)
+  local n = 0
+  for _, t in ipairs(TALENTS) do
+    if t.tab == tab then n = n + 1; if n == i then return GetSpellInfo(t.id), "icon", 1, 1, t.rank, t.max or t.rank end end
+  end
+end
 -- boss frames: BOSSES.boss1 = { name=, hp=, attackable= }; a target named like a boss is that boss
 BOSSES = {}
 function UnitHealth(u)
@@ -232,6 +280,7 @@ PET = false
 function UnitExists(u) return (u == "target" and not NOTARGET) or (u == "focus" and FOCUS ~= nil) or (u == "pet" and PET == true) or raidEntry(u) ~= nil or BOSSES[u] ~= nil end
 function UnitIsDead(u)
   if u == "focus" then return FOCUS ~= nil and FOCUS.dead or false end
+  if u == "pet" then return PET_DEAD == true end
   if u == "target" then return TARGET_DEAD == true end
   return BOSSES[u] ~= nil and BOSSES[u].dead or false
 end
@@ -364,7 +413,10 @@ local function newObj(kind, name)
   return setmetatable(o, { __index = function(t, k)
     local f = rawget(_G, "FRAME_" .. k)
     if f then return f end
-    if type(k) == "string" and k:match("^%u") then return function() end end
+    -- unknown widget methods (CamelCase) are no-ops; ALL_CAPS names are event handlers a frame
+    -- doesn't have unless the addon defines them (ClassHelper registers a class module's extra
+    -- EVENTS only when the main frame has no handler of that name)
+    if type(k) == "string" and k:match("^%u") and not k:match("^[%u%d_]+$") then return function() end end
     return nil
   end })
 end

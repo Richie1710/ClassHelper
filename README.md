@@ -1,6 +1,6 @@
 # ClassHelper
 
-Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (Interface 30300), made for private servers. Works on German and English clients. It picks the module for your class and the rotation for your spec automatically. Currently: **Mage** (Fire, Arcane, Frost) and **Paladin** (Protection, Retribution, Holy buff bar). Other classes get the shared parts (buff bar with flask and food, analyzer). Formerly called *MageHelper*.
+Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (Interface 30300), made for private servers. Works on German and English clients. It picks the module for your class and the rotation for your spec automatically. Currently: **Mage** (Fire, Arcane, Frost), **Paladin** (Protection, Retribution, Holy buff bar) and **Death Knight** (base module; the Blood and Unholy rotations follow). Other classes get the shared parts (buff bar with flask and food, analyzer). Formerly called *MageHelper*.
 
 *Deutsche Kurzfassung weiter unten.*
 
@@ -33,6 +33,17 @@ Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (
 - **Buff bar:** seal, aura (only your own aura counts, not another paladin's; the tooltip says whether the wanted aura comes from PallyPower or your own defaults), Righteous Fury (Protection: missing = red; otherwise red while active, a click cancels it), Holy Shield and Divine Plea (Protection), flask (Stoneblood for Protection, Endless Rage for Retribution), food, and one icon per blessing you should have (Drums of Forgotten Kings count as Kings).
 - **PallyPower (optional):** if [PallyPower](https://www.curseforge.com/wow/addons/pally-power) is loaded, ClassHelper reads (never changes) your seal, aura and Righteous Fury setting and the blessings assigned to you there. Switch it off with `/ch pallypower off` or in the settings; without PallyPower your own defaults are used (Seal of Vengeance / Corruption, Devotion or Retribution Aura, Kings + Sanctuary or Kings + Might). `/ch pal` shows what is used.
 
+## Death Knight
+
+The base module is in place; the Blood (tank) and Unholy rotations follow.
+
+- **Mode by talents:** Blood (tank) and Unholy get their own button sets, Frost only the buff bar. Fixed with `/ch rota auto|blood|unholy|frost` or in the settings; `/ch aoe on|off` for the AoE mode.
+- **Buttons:** secure buttons with fixed macros; only the glow will show the recommendation. Blood starts with the taunt (Dark Command, Death Grip) and defensive slots (Icebound Fortitude, Vampiric Blood, Rune Tap, Anti-Magic Shell) and Rune Strike. The Gargoyle button also uses on-use gloves (also engineering tinkers), on-use trinkets and Berserking / Blood Fury before the summon.
+- **Runes:** the helper tracks every rune (Death runes included) and judges rune spells by the runes themselves, because the client reports a rune's recharge as the spell's cooldown.
+- **Taunt and defensives (Blood):** the same boss rules as the Protection Paladin (Dark Command, Death Grip while it is on cooldown); Icebound Fortitude on big physical moments, Anti-Magic Shell on Soul Reaper and Sindragosa's Frost Breath. Settings: *Death Knight: Blood - taunt / defensives*.
+- **Buff bar:** presence (Frost for Blood, Blood for Unholy and Frost), Horn of Winter (Strength of Earth counts), flask (Stoneblood for Blood, Endless Rage otherwise), food, runeforge on your weapon; Unholy also Bone Shield, ghoul, your diseases on the target and Desolation.
+- `/ch dk` shows mode, presence, runes, runic power and runeforge.
+
 ## Installation
 
 1. Download `ClassHelper-vX.Y.zip` from the [latest release](https://github.com/Richie1710/ClassHelper/releases/latest).
@@ -60,6 +71,7 @@ Ace3 is embedded – no other addons are required.
 | `/ch rota auto\|fire\|arcane\|frost` | Rotation: automatic by talents, or fixed (Paladin: `auto\|prot\|ret\|holy`) |
 | `/ch judgement wisdom\|light`, `/ch aoe on\|off` | Paladin: Judgement, AoE mode |
 | `/ch pallypower on\|off`, `/ch pal` | Paladin: use PallyPower's settings; show seal, aura and blessings in use |
+| `/ch rota auto\|blood\|unholy\|frost`, `/ch aoe on\|off`, `/ch dk` | Death Knight: mode, AoE mode, status |
 | `/ch burn auto\|mana [percent]` | Arcane burn/conserve: time-to-die estimate or mana threshold only (10–90%) |
 | `/ch steal on\|off\|all\|worth` | Spellsteal hint on/off; *all* also recommends unlisted stealable buffs, *worth* only the list (German: `/ch raub an\|aus\|alle\|lohnend`) |
 | `/ch fm` | Open the Focus Magic target picker |
@@ -124,7 +136,7 @@ Helfer für Feuer-, Arkan- und Frostmagier in **WotLK 3.3.5a**, für deutsche un
 - **Analyzer**
 - **Einstellungsfenster mit Profilen** (`/ch config`)
 
-Klassen-Rotationshelfer für WotLK 3.3.5a, früher *MageHelper*. Er wählt das Modul passend zu Klasse und Skillung; derzeit **Magier** (Feuer, Arkan, Frost) und **Paladin** (Schutz, Vergeltung, Heilig nur Buff-Leiste). Paladine: Buttons und Buff-Leiste je Skillung, Richturteil wählbar (`/ch richturteil weisheit|licht`), AoE-Modus (`/ch aoe an|aus`); ist **PallyPower** geladen, werden Siegel, Aura, Zorn der Gerechtigkeit und die dir zugewiesenen Segen von dort gelesen (nie verändert, abschaltbar mit `/ch pallypower aus`). Vergeltung folgt der SimulationCraft-3.3-Reihenfolge (Siegel, Zornige Vergeltung samt Schmuckstücken, Richturteil > Kreuzfahrerstoß > Göttlicher Sturm > Weihe > Hammer des Zorns unter 20 % > Exorzismus mit Kunst des Krieges > Heiliger Zorn gegen Untote/Dämonen > Göttliche Bitte; AoE mit Heiligem Zorn weiter vorn) mit einstellbarer Wartetoleranz (Standard 0,4 s). Schutz: Spott-Empfehlung nach den echten Stapeln auf beiden Tanks (Fauldarm, Todeswisper, Sindragosa, Gormok erst wenn deine eigenen weg sind; Seuchenmord abwechselnd A2/B2/A3/B3), nie solange du laut Bedrohung tankst.
+Klassen-Rotationshelfer für WotLK 3.3.5a, früher *MageHelper*. Er wählt das Modul passend zu Klasse und Skillung; derzeit **Magier** (Feuer, Arkan, Frost) und **Paladin** (Schutz, Vergeltung, Heilig nur Buff-Leiste). Paladine: Buttons und Buff-Leiste je Skillung, Richturteil wählbar (`/ch richturteil weisheit|licht`), AoE-Modus (`/ch aoe an|aus`); ist **PallyPower** geladen, werden Siegel, Aura, Zorn der Gerechtigkeit und die dir zugewiesenen Segen von dort gelesen (nie verändert, abschaltbar mit `/ch pallypower aus`). Vergeltung folgt der SimulationCraft-3.3-Reihenfolge (Siegel, Zornige Vergeltung samt Schmuckstücken, Richturteil > Kreuzfahrerstoß > Göttlicher Sturm > Weihe > Hammer des Zorns unter 20 % > Exorzismus mit Kunst des Krieges > Heiliger Zorn gegen Untote/Dämonen > Göttliche Bitte; AoE mit Heiligem Zorn weiter vorn) mit einstellbarer Wartetoleranz (Standard 0,4 s). Schutz: Spott-Empfehlung nach den echten Stapeln auf beiden Tanks (Fauldarm, Todeswisper, Sindragosa, Gormok erst wenn deine eigenen weg sind; Seuchenmord abwechselnd A2/B2/A3/B3), nie solange du laut Bedrohung tankst. **Todesritter:** Grundmodul vorhanden (Modus nach Skillung `/ch rota auto|blut|unheilig|frost`, Buttons, Runen-Logik, Buff-Leiste mit Präsenz, Horn des Winters, Runenschmiede; Blut: Spott mit Dunkler Befehl/Todesgriff und Verteidigung bei Boss-Mechaniken, `/ch dk`); die Blut- und Unheilig-Rota folgen.
 
 **Installation:**
 1. `ClassHelper-vX.Y.zip` aus dem [neuesten Release](https://github.com/Richie1710/ClassHelper/releases/latest) laden und nach `Interface\AddOns\` entpacken – der Ordner `ClassHelper` ist schon drin.
