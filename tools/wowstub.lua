@@ -91,6 +91,7 @@ local SPELLS = {
   [63334]={"Glyphe der Krankheit","Glyph of Disease"}, [49208]={"Ernte","Reaping"}, [66799]={"Verw\195\188stung","Desolation"},
   [63583]={"Verw\195\188stung","Desolation"}, [66803]={"Verw\195\188stung","Desolation"}, [2825]={"Kampfrausch","Bloodlust"},
   [71401]={"Eisiger Zorn","Icy Rage"},
+  [71492]={"Geschwindigkeit der Vrykul","Speed of the Vrykul"}, [71560]={"Geschwindigkeit der Vrykul","Speed of the Vrykul"},
   [53344]={"Rune des gefallenen Kreuzfahrers","Rune of the Fallen Crusader"}, [53341]={"Rune des Cinderglacier","Rune of Cinderglacier"},
   [53343]={"Rune des Razorice","Rune of Razorice"}, [62158]={"Rune des Steinhautgargoyles","Rune of the Stoneskin Gargoyle"},
   [70164]={"Rune des nerubischen Panzers","Rune of the Nerubian Carapace"},
@@ -276,6 +277,8 @@ function UnitHealth(u)
   return 100
 end
 function UnitHealthMax() return 100 end
+-- target level: TARGET_LEVEL = -1 makes the target a skull-level boss (default 80)
+function UnitLevel(u) if u == "target" then return TARGET_LEVEL or 80 end return 80 end
 -- focus: FOCUS = { name=, hostile=, dead=, guid=, hp= } or nil (no focus); PET = true while the player's pet (Water Elemental) is out
 PET = false
 function UnitExists(u) return (u == "target" and not NOTARGET) or (u == "focus" and FOCUS ~= nil) or (u == "pet" and PET == true) or raidEntry(u) ~= nil or BOSSES[u] ~= nil end
