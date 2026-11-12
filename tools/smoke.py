@@ -2357,7 +2357,7 @@ GLYPHS[2] = 63334; FireEvent("PLAYER_TALENT_UPDATE"); check(dkState().glyphDisea
 AURAS.player = { { S(2825), 0, GetTime() + 40, 2825 }, { S(71401), 0, GetTime() + 10, 71401 } }; FireEvent("UNIT_AURA", "player")
 St = dkState(); check(St.lust and St.procUp and St.procName == S(71401), "state: Bloodlust and a Gargoyle proc")
 PLAYER_FORM = 48266; check(dkState().presence == "blood", "state: Blood Presence"); PLAYER_FORM = nil
-check(M.dkReco == nil, "Unholy rotation not written yet")
+check(M.dkReco ~= nil, "Unholy rotation recommends something: " .. tostring(M.dkReco))
 check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "DK_UNHOLY OK"
 '''
@@ -2492,6 +2492,244 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "DK_TANKCORE OK"
 '''
 
+# Unholy rotation: helpers for UNHOLY_ROTA / GARGOYLE / UNHOLY_AOE (own Lua state, Unholy talents).
+UHCOMMON = r'''
+IT, PS, PEST, BS, SS, DC, HOW, ERW, BT, GARG, GF, BONE, RAISE, ARMY, DND, BB, UPRES, BPRES = 49909, 49921, 50842, 49930, 55271, 49895, 57623, 47568, 45529, 49206, 63560, 49222, 46584, 42650, 49938, 49941, 48265, 48266
+POTION = 40211
+DE = GetLocale() == "deDE"
+function aura(id, left, count) return { S(id), count or 0, GetTime() + (left or 60), id } end
+-- my diseases on the target: seconds left (nil = missing)
+function dis(ff, bp)
+  DEBUFFS.target = {}
+  if ff then table.insert(DEBUFFS.target, aura(55095, ff)) end
+  if bp then table.insert(DEBUFFS.target, aura(55078, bp)) end
+end
+-- player buffs: Bone Shield, Horn of Winter, Desolation (rank 5)
+function buffs() AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100), aura(66803, 15) } end
+function setTalents(reaping, deso)
+  TALENTS = {}
+  if deso then table.insert(TALENTS, { tab = 3, id = 66799, rank = deso }) end
+  if reaping then table.insert(TALENTS, { tab = 3, id = 49208, rank = reaping }) end
+  FireEvent("PLAYER_TALENT_UPDATE")
+end
+function cdOf(id, left, dur) COOLDOWNS[S(id)] = left; COOLDOWN_DURATION[S(id)] = dur or left end
+-- standard fight: in combat, Blood Presence, ghoul with Ghoul Frenzy, buffs, both diseases (15 s),
+-- Desolation talented, no Reaping, all runes ready, RP 50, Gargoyle (100 s) and ERW (200 s) on cooldown
+function uhBase()
+  dkBase()
+  PLAYER_FORM, PET, PET_DEAD, TARGET_LEVEL, GLYPHS, BAGS, ITEM_COOLDOWNS = 48266, true, nil, nil, {}, { [0] = {} }, {}
+  AURAS.pet = { aura(GF, 25) }
+  setTalents(nil, 5)
+  buffs(); dis(15, 15)
+  cdOf(GARG, 100, 180); cdOf(ERW, 200, 300)
+  MH.db.profile.dkGargMode, MH.db.profile.dkUnholyWait = "buffs", 0.4
+  FireEvent("PLAYER_REGEN_DISABLED")
+end
+function noRunes() runes({ 8, 8, 8, 8, 8, 8 }) end
+function rk() local k, n = dkReco(); return k, n or "" end
+function has(n, s) return s ~= nil and n:find(s, 1, true) ~= nil end
+'''
+
+# Unholy single-target priority (SimC 46a72f29): diseases, Glyph of Disease, Desolation, Reaping
+# variant, Scourge Strike / Blood Strike / Death Coil / Horn of Winter, Ghoul Frenzy, ERW rule,
+# wait tolerance, range, pre-pull.
+UNHOLY_ROTA = r'''
+upd(); check(M.activeRota == "unholy", "Unholy")
+check(shown("pot") and not shown("upres") and not shown("bpres"), "potion button in the bar, presence buttons only with the option")
+check(macro("pot"):find("/use item:40211", 1, true), "potion button uses the Potion of Speed: " .. macro("pot"))
+uhBase()
+local k, n
+-- diseases
+dis(nil, nil); k, n = rk(); check(k == "it" and has(n, S(55095)), "Frost Fever missing: Icy Touch: " .. tostring(k) .. " " .. n)
+dis(15, nil); k, n = rk(); check(k == "ps" and has(n, S(55078)), "Blood Plague missing: Plague Strike: " .. tostring(k))
+dis(1.5, 15); k = rk(); check(k == "it", "Frost Fever 1.5 s: Icy Touch: " .. tostring(k))
+dis(15, 1.8); k = rk(); check(k == "ps", "Blood Plague 1.8 s: Plague Strike: " .. tostring(k))
+dis(3, 3); k = rk(); check(k ~= "it" and k ~= "ps" and k ~= "pest", "diseases 3 s, no glyph: no refresh yet: " .. tostring(k))
+-- Glyph of Disease: Pestilence when a disease has <= 5 s (both up)
+GLYPHS[2] = 63334; FireEvent("PLAYER_TALENT_UPDATE")
+dis(4.5, 12); k, n = rk(); check(k == "pest" and has(n, S(PEST)), "Glyph of Disease, Frost Fever 4.5 s: Pestilence: " .. tostring(k))
+dis(1.5, 12); k = rk(); check(k == "pest", "Glyph: Pestilence also before Icy Touch while both are up: " .. tostring(k))
+dis(nil, 12); k = rk(); check(k == "it", "Glyph, Frost Fever gone: Icy Touch (Pestilence can't bring it back): " .. tostring(k))
+dis(12, 12); k = rk(); check(k ~= "pest", "Glyph, both 12 s: no Pestilence: " .. tostring(k))
+GLYPHS = {}; FireEvent("PLAYER_TALENT_UPDATE"); dis(15, 15)
+-- Desolation, Scourge Strike, Blood Strike, Death Coil, Horn of Winter
+AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100) }; k, n = rk()
+check(k == "bs" and has(n, S(66803)), "Desolation missing: Blood Strike: " .. tostring(k) .. " " .. n)
+buffs(); k = rk(); check(k == "ss", "Desolation up: Scourge Strike: " .. tostring(k))
+runes({ nil, nil, 8, 8, 8, 8 }); k = rk(); check(k == "bs", "no Frost/Unholy rune: Blood Strike: " .. tostring(k))
+setTalents(nil, nil); AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100) }; runes({}); k = rk()
+check(k == "ss", "Desolation not talented: no Blood Strike for it, Scourge Strike: " .. tostring(k)); setTalents(nil, 5); buffs()
+noRunes(); PLAYER_RP = 50; k = rk(); check(k == "dc", "runes down, 50 RP: Death Coil: " .. tostring(k))
+PLAYER_RP = 30; k = rk(); check(k == "how", "runes down, 30 RP: Horn of Winter as filler: " .. tostring(k))
+cdOf(HOW, 15, 20); k, n = rk(); check(k == nil and has(n, DE and "Warten auf Runen" or "Waiting for runes"), "nothing castable: wait note: " .. tostring(k) .. " " .. n)
+COOLDOWNS[S(HOW)] = nil
+AURAS.player = { aura(BONE, 200, 3), aura(66803, 15) }; PLAYER_RP = 50; k = rk(); check(k == "dc", "Horn missing but 50 RP: Death Coil first (SimC order): " .. tostring(k))
+PLAYER_RP = 20; k, n = rk(); check(k == "how" and has(n, S(HOW)), "Horn missing, 20 RP: Horn of Winter: " .. tostring(k))
+PLAYER_RP = 80; buffs(); runes({}); k = rk(); check(k == "ss", "runes ready: Scourge Strike before Death Coil: " .. tostring(k))
+-- Reaping (talent): Blood Strike turns Blood runes into Death runes, Death runes go into Scourge Strike
+setTalents(3, 5)
+runes({}); k, n = rk(); check(k == "bs" and has(n, S(BS)), "Reaping, no Death rune: Blood Strike: " .. tostring(k) .. " " .. n)
+runes({}, { 4, 4 }); k = rk(); check(k == "ss", "Reaping, two Death runes: Scourge Strike: " .. tostring(k))
+runes({}, { 4 }); k = rk(); check(k == "bs", "Reaping, 1 Death + 1 Blood ready: Blood Strike: " .. tostring(k))
+runes({ nil, 8 }, { 4 }); k = rk(); check(k == "ss", "Reaping, only the Death rune of the Blood slots: Scourge Strike: " .. tostring(k))
+runes({ nil, 8, 8, 8, 8, 8 }); k = rk(); check(k == "bt", "Reaping, Frost 0, Unholy 0, Blood 1, no Death: Blood Tap: " .. tostring(k))
+cdOf(BT, 40, 60); k = rk(); check(k == "bs", "Blood Tap on cooldown: Blood Strike: " .. tostring(k)); COOLDOWNS[S(BT)] = nil
+AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100) }; runes({}, { 4, 4 }); k = rk()
+check(k == "ss", "Reaping: no extra Blood Strike for Desolation: " .. tostring(k))
+setTalents(nil, 5); buffs(); runes({})
+-- Ghoul Frenzy (talented, ghoul out): buff missing or <= 10 s
+AURAS.pet = {}; k = rk(); check(k == "gfrenzy", "Ghoul Frenzy missing: Ghoul Frenzy: " .. tostring(k))
+AURAS.pet = { aura(GF, 8) }; k = rk(); check(k == "gfrenzy", "Ghoul Frenzy 8 s: refresh: " .. tostring(k))
+AURAS.pet = { aura(GF, 20) }; k = rk(); check(k == "ss", "Ghoul Frenzy 20 s: no: " .. tostring(k))
+AURAS.pet = {}; KNOWN[GF] = false; k = rk(); check(k == "ss", "Ghoul Frenzy not talented: never: " .. tostring(k)); KNOWN[GF] = nil
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(GF)); k = rk(); check(k ~= "gfrenzy", "Ghoul Frenzy just cast (10 s cooldown): " .. tostring(k))
+AURAS.pet = { aura(GF, 25) }
+-- ghoul died in combat: Raise Dead, red
+PET = false; k = rk(); check(k == "raise" and st("raise") == "urgent", "ghoul dead in combat: Raise Dead, red: " .. tostring(k)); PET = true
+-- Empower Rune Weapon: all runes empty, only after the Gargoyle
+noRunes(); PLAYER_RP = 30; cdOf(HOW, 15, 20); COOLDOWNS[S(ERW)] = nil
+k, n = rk(); check(k == "erw" and has(n, S(ERW)), "all runes empty, Gargoyle used (100 s): ERW: " .. tostring(k))
+runes({ 8, 8, 8, 8, 8, 0.2 }); k = rk(); check(k ~= "erw", "one rune ready within the look-ahead: no ERW: " .. tostring(k))
+noRunes(); cdOf(GARG, 10, 180); k = rk(); check(k ~= "erw", "Gargoyle due in 10 s: no ERW before it: " .. tostring(k))
+cdOf(GARG, 0); k = rk(); check(k ~= "erw", "Gargoyle ready (but 30 RP): no ERW: " .. tostring(k))
+KNOWN[GARG] = false; k = rk(); check(k == "erw", "Gargoyle not known: ERW: " .. tostring(k)); KNOWN[GARG] = nil
+cdOf(GARG, 100, 180); cdOf(ERW, 200, 300); k = rk(); check(k ~= "erw", "ERW on cooldown: " .. tostring(k))
+COOLDOWNS[S(HOW)] = nil; PLAYER_RP = 50
+-- wait tolerance: a higher rune spell about to come keeps the glow (blue)
+runes({ nil, nil, 8, 0.3, 8, 0.3 }); k = rk(); check(k == "ss" and st("ss") == "prep", "SS runes in 0.3 s: SS stays, blue: " .. tostring(k) .. " " .. tostring(st("ss")))
+runes({ nil, nil, 8, 0.8, 8, 0.8 }); k = rk(); check(k == "bs", "SS runes in 0.8 s: Blood Strike now: " .. tostring(k))
+MH.db.profile.dkUnholyWait = 0; runes({ nil, nil, 8, 0.3, 8, 0.3 }); k = rk(); check(k == "bs", "tolerance 0: Blood Strike: " .. tostring(k))
+MH.db.profile.dkUnholyWait = 0.4; runes({})
+-- range: melee strikes out of range
+RANGE.target = 0; PLAYER_RP = 20; cdOf(HOW, 15, 20); k, n = rk()
+check(k == nil and has(n, DE and "Nicht in Nahkampfreichweite" or "Not in melee range"), "out of range: note: " .. tostring(k) .. " " .. n)
+RANGE = {}; COOLDOWNS[S(HOW)] = nil; PLAYER_RP = 50
+-- pre-pull
+endCombat(); dkBase(); INCOMBAT = false; PET = true; buffs(); AURAS.pet = { aura(GF, 25) }; cdOf(GARG, 100, 180)
+AURAS.player = { aura(HOW, 100) }; k, n = rk(); check(k == "bone" and has(n, S(BONE)), "pre-pull: Bone Shield: " .. tostring(k))
+buffs(); PET = false; k = rk(); check(k == "raise" and st("raise") == "glow", "pre-pull: Raise Dead (not red): " .. tostring(k) .. " " .. tostring(st("raise")))
+PET = true; dis(nil, nil); k = rk(); check(k == "it" and st("army") == "normal", "trash target: Icy Touch, no Army hint: " .. tostring(k))
+TARGET_LEVEL = -1; k = rk(); check(k == "it" and st("army") == "glow", "boss target out of combat: Army of the Dead side hint: " .. tostring(st("army")))
+NOTARGET = true; k = rk(); check(k == nil, "no target: nothing: " .. tostring(k)); NOTARGET = nil
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED"); k = rk(); check(st("army") ~= "glow", "in combat: no Army: " .. tostring(st("army")))
+TARGET_LEVEL = nil; endCombat()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "UNHOLY_ROTA OK"
+'''
+
+# Summon Gargoyle: RP/disease/Desolation gate, procs at once, trinkets in the macro, Potion of Speed
+# rules (pre-pot window, Bloodlust, TTD, hold), mode "lust", presence swap with fixed buttons.
+GARGOYLE = r'''
+upd()
+local k, n
+local function gargBase() uhBase(); cdOf(GARG, 0); noRunes(); PLAYER_RP = 70 end
+gargBase()
+k, n = rk(); check(k == "garg" and st("garg") == "urgent" and has(n, S(GARG)), "ready, 70 RP, diseases + Desolation: Gargoyle, red: " .. tostring(k) .. " " .. n)
+PLAYER_RP = 50; k, n = rk()
+check(k ~= "garg" and k ~= "dc", "50 RP: no Gargoyle, no Death Coil (RP kept): " .. tostring(k))
+check(has(n, DE and "sparen" or "Saving runic power"), "pool note: " .. n)
+PLAYER_RP = 70; runes({ 8, 8, nil, nil, 8, 8 }); dis(15, nil); k = rk(); check(k == "ps", "Blood Plague missing: Plague Strike first: " .. tostring(k))
+noRunes(); k, n = rk()
+check(k ~= "garg" and has(n, DE and "wartet auf Krankheiten" or "waits for diseases"), "disease missing: Gargoyle waits: " .. tostring(k) .. " " .. n)
+dis(15, 15); AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100) }; k, n = rk()
+check(k ~= "garg" and has(n, DE and "Verwüstung" or "Desolation"), "Desolation missing: Gargoyle waits: " .. tostring(k) .. " " .. n)
+-- proc buff: at once, without the gate, even before Scourge Strike
+AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100), aura(71492, 20) }; k, n = rk()
+check(k == "garg" and has(n, S(71492)), "Deathbringer's Will haste proc: Gargoyle at once: " .. tostring(k) .. " " .. n)
+runes({}); k = rk(); check(k == "garg", "proc: Gargoyle before Scourge Strike: " .. tostring(k))
+AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100), aura(66803, 15), aura(71560, 20) }; k = rk(); check(k == "garg", "heroic haste proc 71560: " .. tostring(k))
+AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100), aura(66803, 15), aura(71401, 20) }; k = rk(); check(k == "garg", "Icy Rage: " .. tostring(k))
+check(#M.DK_UH_PROCS == #M.DK_GARG_PROCS + 3, "proc list: shared list + DBW haste (2) + Speed")
+-- no proc: runes ready -> SS first (SimC order), the Gargoyle on the next free GCD
+buffs(); k = rk(); check(k == "ss", "no proc, runes ready: Scourge Strike before Gargoyle: " .. tostring(k))
+noRunes(); k = rk(); check(k == "garg", "runes down: Gargoyle: " .. tostring(k))
+-- on-use trinket: in the Gargoyle macro, used with the summon
+endCombat()
+EQUIPPED[13] = "|Hitem:50353|h[x]|h"; ITEM_USE[50353] = "Use"; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+check(macro("garg") == "#showtooltip " .. S(GARG) .. "\n/use 13\n/cast " .. S(GARG), "trinket first, then the summon: " .. macro("garg"))
+gargBase(); k = rk(); check(k == "garg", "with trinket: Gargoyle")
+endCombat(); EQUIPPED[13], ITEM_USE = nil, {}; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+-- Potion of Speed: pre-pot window (first 20 s), Bloodlust, TTD < 60; before the Gargoyle
+gargBase(); BAGS[0][1] = "|Hitem:" .. POTION .. "|h[x]|h"
+k, n = rk(); check(k == "pot" and st("pot") == "urgent" and st("garg") == "prep", "first 20 s: potion first, Gargoyle blue: " .. tostring(k) .. " " .. tostring(st("garg")))
+check(has(n, DE and "vor dem Gargoyle" or "before the Gargoyle"), "potion note: " .. n)
+ITEM_COOLDOWNS[POTION] = 60; k = rk(); check(k == "garg", "potion used (cooldown): Gargoyle: " .. tostring(k)); ITEM_COOLDOWNS = {}
+AURAS.player[#AURAS.player + 1] = aura(53908, 14); k = rk(); check(k == "garg", "Speed buff up: Gargoyle at once: " .. tostring(k)); buffs()
+M.dkUh.potSince = nil; M.dkCombat.start = GetTime() - 30; k = rk(); check(k == "garg", "30 s into the fight, no lust, no TTD: Gargoyle without potion: " .. tostring(k))
+AURAS.player[#AURAS.player + 1] = aura(2825, 30); k = rk(); check(k == "pot", "Bloodlust up: potion: " .. tostring(k)); buffs()
+local ttd = M.TargetTTD; M.TargetTTD = function() return 45 end
+M.dkUh.potSince = nil; k = rk(); check(k == "pot", "target dies in 45 s: potion: " .. tostring(k))
+M.TargetTTD = function() return 90 end; k = rk(); check(k == "garg", "target lives 90 s: no potion: " .. tostring(k)); M.TargetTTD = ttd
+BAGS[0] = {}; M.dkCombat.start = GetTime(); k = rk(); check(k == "garg", "no potion in the bags: Gargoyle: " .. tostring(k))
+-- potion not pressed: the Gargoyle goes after 3 s
+gargBase(); M.dkUh.potSince = nil; BAGS[0][1] = "|Hitem:" .. POTION .. "|h[x]|h"; k = rk(); check(k == "pot", "potion lit")
+SetNow(GetTime() + 3.5); k = rk(); check(k == "garg", "potion ignored for 3 s: Gargoyle without it: " .. tostring(k))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(GARG)); check(M.dkUh.potSince == nil and not M.dkUh.potSkip, "Gargoyle cast resets the potion window")
+-- pre-pull: potion and Army hint on a boss
+endCombat(); dkBase(); INCOMBAT = false; PET = true; buffs(); dis(nil, nil); TARGET_LEVEL = -1; cdOf(GARG, 0)
+BAGS[0][1] = "|Hitem:" .. POTION .. "|h[x]|h"; k = rk()
+check(k == "it" and st("pot") == "glow" and st("army") == "glow", "pre-pull on a boss: potion and Army hints: " .. tostring(st("pot")))
+TARGET_LEVEL = nil; BAGS[0] = {}
+-- mode "lust": after the first Gargoyle only in the first 60 s, with Bloodlust or a dying target
+gargBase(); MH.db.profile.dkGargMode = "lust"
+k = rk(); check(k == "garg", "lust mode, first Gargoyle: on cooldown: " .. tostring(k))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(GARG)); M.lastCastAt[S(GARG)] = nil
+M.dkCombat.start = GetTime() - 50; k = rk(); check(k == "garg", "lust mode, second within 60 s: " .. tostring(k))
+M.dkCombat.start = GetTime() - 200; k, n = rk()
+check(k ~= "garg" and has(n, DE and "Kampfrausch" or "Bloodlust"), "lust mode after 60 s: waits for Bloodlust: " .. tostring(k) .. " " .. n)
+check(k ~= "erw", "waiting Gargoyle: still no ERW before it")
+PLAYER_RP = 100; k = rk(); check(k == "dc", "waiting for Bloodlust: Death Coil not held back: " .. tostring(k)); PLAYER_RP = 70
+AURAS.player[#AURAS.player + 1] = aura(32182, 30); k = rk(); check(k == "garg", "Heroism up: Gargoyle: " .. tostring(k)); buffs()
+M.TargetTTD = function() return 25 end; k = rk(); check(k == "garg", "target dies in 25 s: Gargoyle: " .. tostring(k)); M.TargetTTD = ttd
+MH.db.profile.dkGargMode = "buffs"; k = rk(); check(k == "garg", "buffs mode: no waiting: " .. tostring(k))
+-- presence swap (option, default off): Unholy Presence -> Gargoyle -> Blood Presence, fixed buttons
+endCombat()
+local o = opts().args.dkUnholy.args.dkGargPresence
+check(MH.db.profile.dkGargPresence == false, "presence swap off by default")
+check(has(o.desc(), "WotLK"), "option marked as WotLK Classic source: " .. o.desc())
+INCOMBAT = true; o.set(nil, true); check(MH.db.profile.dkGargPresence == false and not shown("upres"), "option refused in combat"); INCOMBAT = false
+o.set(nil, true); check(shown("upres") and shown("bpres"), "option on: presence buttons in the bar")
+check(macro("upres") == "#showtooltip " .. S(UPRES) .. "\n/cast " .. S(UPRES) and macro("bpres"):find("/cast " .. S(BPRES), 1, true), "presence buttons: fixed macros")
+gargBase(); runes({ 8, 8, nil, nil, 8, 8 })
+k, n = rk(); check(k == "upres" and st("upres") == "urgent" and st("garg") == "prep", "swap: Unholy Presence first, Gargoyle blue: " .. tostring(k) .. " " .. tostring(st("garg")))
+PLAYER_FORM = 48265; k = rk(); check(k == "garg", "in Unholy Presence: Gargoyle: " .. tostring(k))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(GARG)); cdOf(GARG, 179, 180)
+runes({ 8, 8, nil, nil, 8, 8 }); k = rk(); check(k ~= "bpres" and st("bpres") == "prep", "after the summon, no Blood rune: Blood Presence blue hint: " .. tostring(k) .. " " .. tostring(st("bpres")))
+runes({ nil, 8, 8, 8, 8, 8 }); k, n = rk(); check(k == "bpres" and has(n, S(BPRES)), "Blood rune ready: back to Blood Presence: " .. tostring(k))
+PLAYER_FORM = 48266; k = rk(); check(k ~= "bpres" and k ~= "upres", "back in Blood Presence: rotation: " .. tostring(k))
+-- no Unholy rune soon: no swap, Gargoyle directly; within 3 s: wait (rotation continues)
+cdOf(GARG, 0); runes({ 8, 8, 2, 2, 8, 8 }); k = rk(); check(k ~= "garg" and st("upres") == "prep", "Unholy rune in 2 s: wait for the swap: " .. tostring(k))
+runes({ 8, 8, 6, 6, 8, 8 }); k = rk(); check(k == "garg", "Unholy rune in 6 s: Gargoyle without the swap: " .. tostring(k))
+endCombat(); o.set(nil, false); check(not shown("upres") and not shown("bpres"), "option off: presence buttons gone")
+-- profile switch in combat: the set follows after combat
+INCOMBAT = true; MH.db.profile.dkGargPresence = true; M.Dk.ApplyProfile(); check(not shown("upres") and M.dkUhSetPending, "set change in combat waits")
+endCombat(); check(shown("upres") and shown("bpres") and not M.dkUhSetPending, "after combat: presence buttons in the bar")
+o.set(nil, false)
+gargBase(); runes({ 8, 8, nil, nil, 8, 8 }); k = rk(); check(k == "garg", "option off: Gargoyle directly: " .. tostring(k))
+endCombat()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "GARGOYLE OK"
+'''
+
+# AoE mode: diseases, Pestilence to spread, Death and Decay, Desolation, Blood Boil, Scourge Strike.
+UNHOLY_AOE = r'''
+upd(); uhBase(); Slash("aoe an")
+local k, n
+dis(nil, nil); k = rk(); check(k == "it", "AoE: Icy Touch first: " .. tostring(k))
+dis(15, nil); k = rk(); check(k == "ps", "AoE: Plague Strike: " .. tostring(k))
+dis(15, 15); k, n = rk(); check(k == "pest" and has(n, S(PEST)), "AoE: Pestilence to spread: " .. tostring(k) .. " " .. n)
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(PEST)); k = rk(); check(k == "dnd", "AoE: spread done: Death and Decay: " .. tostring(k))
+AURAS.player = { aura(BONE, 200, 3), aura(HOW, 100) }; k = rk(); check(k == "bs", "AoE: Desolation missing: Blood Strike, no DnD: " .. tostring(k))
+buffs(); cdOf(DND, 20, 30); k = rk(); check(k == "bb", "AoE: DnD on cooldown: Blood Boil: " .. tostring(k))
+runes({ 8, 8 }); k = rk(); check(k == "ss", "AoE: no Blood rune: Scourge Strike: " .. tostring(k))
+noRunes(); k = rk(); check(k == "dc", "AoE: Death Coil: " .. tostring(k))
+SetNow(GetTime() + 13); runes({}); dis(15, 15); buffs(); AURAS.pet = { aura(GF, 25) }; k = rk(); check(k == "pest", "AoE: Pestilence again after 12 s: " .. tostring(k))
+Slash("aoe aus"); k = rk(); check(k ~= "pest" and k ~= "bb", "AoE off: single target: " .. tostring(k))
+endCombat()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "UNHOLY_AOE OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
@@ -2499,6 +2737,7 @@ CLASS_RUNS = (
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
     ("DEATHKNIGHT", "{ 51, 0, 20 }", (("dk_login", DKCOMMON + DK_LOGIN), ("dk_tankcore", DKCOMMON + DK_TANKCORE))),
     ("DEATHKNIGHT", "{ 0, 17, 54 }", (("dk_unholy", DKCOMMON + DK_UNHOLY), ("runes", DKCOMMON + RUNES))),
+    ("DEATHKNIGHT", "{ 0, 17, 54 }", (("unholy_rota", DKCOMMON + UHCOMMON + UNHOLY_ROTA), ("gargoyle", DKCOMMON + UHCOMMON + GARGOYLE), ("unholy_aoe", DKCOMMON + UHCOMMON + UNHOLY_AOE))),
 )
 
 GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|gespeichert|Befehle|Ziel|Hose|Eisblock|Feuerball|Kampf|Lauf|keine?|nach|anzeigen|AUS|AN)\b")
@@ -2506,7 +2745,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "UNHOLY_ROTA", "GARGOYLE", "UNHOLY_AOE", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 
