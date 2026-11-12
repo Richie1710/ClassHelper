@@ -94,6 +94,7 @@ local SPELLS = {
   [53344]={"Rune des gefallenen Kreuzfahrers","Rune of the Fallen Crusader"}, [53341]={"Rune des Cinderglacier","Rune of Cinderglacier"},
   [53343]={"Rune des Razorice","Rune of Razorice"}, [62158]={"Rune des Steinhautgargoyles","Rune of the Stoneskin Gargoyle"},
   [70164]={"Rune des nerubischen Panzers","Rune of the Nerubian Carapace"},
+  [49182]={"Klingenbarriere","Blade Barrier"}, -- Blood talent (rank 1 spell = talent name)
 }
 function GetLocale() return LOCALE end
 function GetSpellInfo(x)

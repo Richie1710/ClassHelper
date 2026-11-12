@@ -2257,11 +2257,14 @@ EQUIPPED[16] = "|Hitem:49623:3847:0:0:0:0:0:0|h[x]|h"; upd(); check(isGreen(B("d
 EQUIPPED[16] = "|Hitem:49623:3368:0:0:0:0:0:0|h[x]|h"; upd(); check(isYellow(B("dk_forge")), "Fallen Crusader on a tank: yellow")
 EQUIPPED[16] = "|Hitem:49623:0:0:0:0:0:0:0|h[x]|h"; upd(); check(isRed(B("dk_forge")), "no runeforge: red")
 EQUIPPED[16] = "|Hitem:49623:3847:0:0:0:0:0:0|h[x]|h"
--- recommendation hook: no rotation yet, info line with runes and runic power
+-- recommendation hook: out of combat with a fresh hostile target the opener's pull (Icy Touch); info line with runes and runic power
 PLAYER_RP = 35; upd()
-check(M.dkReco == nil and M.dkState and M.dkState.rp == 35, "Blood rotation not written yet: nothing, state built")
+check(M.dkReco == "it" and M.dkState and M.dkState.rp == 35, "Blood out of combat with a target: the pull, Icy Touch: " .. tostring(M.dkReco))
 check(M.KR.info.__text:find("B2 U2 F2 D0", 1, true) and M.KR.info.__text:find("RP 35", 1, true), "info line: runes and RP: " .. M.KR.info.__text)
-for _, b in pairs(M.buttons) do check(b.state ~= "glow" and b.state ~= "urgent", "no glow without a rotation") end
+NOTARGET = true; AURAS.player = { { S(57623), 0, GetTime() + 100, 57623 } }; upd()
+check(M.dkReco == nil, "no target, Horn up: nothing: " .. tostring(M.dkReco))
+for _, b in pairs(M.buttons) do check(b.state ~= "glow" and b.state ~= "urgent", "no glow without a recommendation") end
+NOTARGET = nil
 -- slash commands and modes
 local before = #OUT
 Slash("dk"); check(#OUT == before + 5 and OUT[before + 4]:find(S(62158), 1, true), "/ch dk prints the status incl. the runeforge: " .. tostring(OUT[before + 4]))
@@ -2458,7 +2461,7 @@ check(MH.db.profile.palT_fester == true, "the Paladin's setting is separate")
 MH.db.profile.dkT_fester = true
 FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(DCMD)); k = dkReco(); check(k ~= "dcmd" and k ~= "grip", "taunt just cast: wait for the boss to turn")
 for p in pairs(M.lastCastAt) do M.lastCastAt[p] = nil end
-DEBUFFS.targettarget = {}; k = dkReco(); check(k == nil, "no stacks: nothing (rotation not written yet): " .. tostring(k))
+DEBUFFS.targettarget = {}; k = dkReco(); check(k ~= "dcmd" and k ~= "grip", "no stacks: no taunt: " .. tostring(k))
 endCombat()
 -- defensive moments: Soul Reaper on me and Frost Breath -> Anti-Magic Shell, Saurfang Frenzy -> Icebound Fortitude
 dkBase(); FireEvent("PLAYER_REGEN_DISABLED")
@@ -2492,6 +2495,302 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "DK_TANKCORE OK"
 '''
 
+# Blood rotation (Classes\DeathKnightBlood.lua): helpers for the opener, rotation and defensive scenarios.
+BLOODCOMMON = r'''
+IT, PS, BT, ERW, DS, HS, BS, HOW, RS, DCMD, GRIP, PEST, BB, DND, DC = 49909, 49921, 45529, 47568, 49924, 55262, 49930, 57623, 56815, 56222, 49576, 50842, 49941, 49938, 49895
+IBF, VB, RT, AMS, MOB, PACT = 48792, 55233, 48982, 48707, 49005, 48743
+function cast(id) FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(id)) end
+function pull() INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED") end
+function dis(ff, bp)
+  local t = {}
+  if ff then t[#t + 1] = { S(55095), 0, GetTime() + ff, 55095 } end
+  if bp then t[#t + 1] = { S(55078), 0, GetTime() + bp, 55078 } end
+  DEBUFFS.target = t
+end
+function side(k) for _, e in ipairs(M.dkSide or {}) do if e[1] == k then return e[2] end end end
+-- out of combat, Horn of Winter up, Rune Strike not usable (no dodge/parry), opener armed
+function bloodBase(opener)
+  dkBase(); INCOMBAT = false
+  USABLE[S(RS)] = false
+  AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW } }
+  MH.db.profile.dkOpener = opener ~= false
+  MH.db.profile.dkAoe = false
+  GLYPHS, TALENTS = {}, {}; FireEvent("PLAYER_TALENT_UPDATE")
+  for i = #M.dkRecentCasts, 1, -1 do M.dkRecentCasts[i] = nil end
+  FireEvent("PLAYER_REGEN_ENABLED"); upd()
+end
+-- in combat for the rotation and defensive tests: opener off, diseases up, all runes ready
+function fight()
+  bloodBase(false); dis(15, 15); pull(); upd()
+end
+'''
+
+# Aggro opener: full sequence, without Empower Rune Weapon / Blood Tap, pull abort, a stray GCD,
+# no start mid-fight or at a target below full health, pulls by Death Grip or Death Strike.
+BLOOD_OPENER = r'''
+upd(); check(M.activeRota == "blood", "Blood")
+local O = M.dkOpener
+-- full opener: Blood Tap and Empower Rune Weapon ready at the pull
+bloodBase()
+local k, n = dkReco(); check(k == "it" and n:find("1/9", 1, true), "pre-pull: opener step 1/9 Icy Touch: " .. tostring(k) .. " " .. tostring(n))
+cast(IT); runes({ [5] = 10 }); pull()
+check(O.state == "run", "the pull cast starts the opener")
+k, n = dkReco(); check(k == "it" and n:find("2/9", 1, true), "step 2: Icy Touch: " .. tostring(k) .. " " .. tostring(n))
+cast(IT); runes({ [5] = 10, [6] = 10 }); dis(15, nil)
+k, n = dkReco(); check(k == "ps" and n:find("3/9", 1, true), "step 3: Plague Strike: " .. tostring(k) .. " " .. tostring(n))
+cast(DCMD); k = dkReco(); check(k == "ps", "a taunt in between changes nothing: " .. tostring(k))
+cast(PS); runes({ [3] = 10, [5] = 10, [6] = 10 }); dis(15, 15)
+k, n = dkReco(); check(k == "bt" and n:find("4/9", 1, true), "step 4: Blood Tap: " .. tostring(k) .. " " .. tostring(n))
+cast(BT); COOLDOWNS[S(BT)] = 60; runes({ [3] = 10, [5] = 10, [6] = 10 }, { 4 })
+k, n = dkReco(); check(k == "it" and n:find("5/9", 1, true), "step 5: Icy Touch on the Death rune: " .. tostring(k) .. " " .. tostring(n))
+cast(IT); runes({ [1] = 10, [3] = 10, [5] = 10, [6] = 10 }, { 4 })
+k, n = dkReco(); check(k == "erw" and n:find("6/9", 1, true), "step 6: Empower Rune Weapon: " .. tostring(k) .. " " .. tostring(n))
+cast(ERW); COOLDOWNS[S(ERW)] = 300; runes({}, { 4 })
+k, n = dkReco(); check(k == "it" and n:find("7/9", 1, true), "step 7: Icy Touch: " .. tostring(k) .. " " .. tostring(n))
+cast(IT); runes({ [5] = 10 }, { 4 })
+k, n = dkReco(); check(k == "it" and n:find("8/9", 1, true), "step 8: Icy Touch: " .. tostring(k) .. " " .. tostring(n))
+cast(IT); runes({ [5] = 10, [6] = 10 }, { 4 })
+k, n = dkReco(); check(k == "it" and n:find("9/9", 1, true), "step 9: Icy Touch on the Death rune: " .. tostring(k) .. " " .. tostring(n))
+cast(IT); runes({ [1] = 10, [5] = 10, [6] = 10 }, { 4 })
+k, n = dkReco(); check(O.state == "done" and k == "hs" and not n:find("Opener", 1, true), "opener done: rotation (Heart Strike with the Blood rune): " .. tostring(k) .. " " .. tostring(n))
+-- not restarting in the same fight
+cast(DS); runes({ [1] = 10, [3] = 10, [5] = 10, [6] = 10 }, { 4 }); COOLDOWNS = {}
+SetNow(GetTime() + 30); cast(IT); k, n = dkReco()
+check(O.state == "done" and not tostring(n):find("Opener", 1, true), "mid-fight Icy Touch with Blood Tap and ERW ready again: no new opener: " .. tostring(n))
+MH.db.profile.dkOpener = false; upd(); MH.db.profile.dkOpener = true; k, n = dkReco()
+check(O.state == "done" and not tostring(n):find("Opener", 1, true), "option toggled mid-fight: no opener")
+endCombat(); check(O.state == nil, "out of combat: armed again")
+
+-- without Empower Rune Weapon: Icy Touch x2, Plague Strike, Blood Tap, Icy Touch
+bloodBase(); COOLDOWNS[S(ERW)] = 200
+k, n = dkReco(); check(k == "it" and n:find("1/5", 1, true), "ERW on cooldown: 5 steps: " .. tostring(n))
+pull(); k, n = dkReco(); check(O.state == "run" and not O.full and k == "it" and n:find("1/5", 1, true), "combat start with a target starts it: " .. tostring(n))
+cast(IT); runes({ [5] = 10 }); cast(IT); runes({ [5] = 10, [6] = 10 }); cast(PS); runes({ [3] = 10, [5] = 10, [6] = 10 })
+k, n = dkReco(); check(k == "bt" and n:find("4/5", 1, true), "Blood Tap: " .. tostring(n))
+cast(BT); COOLDOWNS[S(BT)] = 60; runes({ [3] = 10, [5] = 10, [6] = 10 }, { 4 })
+k, n = dkReco(); check(k == "it" and n:find("5/5", 1, true), "Icy Touch on the Death rune: " .. tostring(n))
+cast(IT); runes({ [1] = 10, [3] = 10, [5] = 10, [6] = 10 }, { 4 }); k = dkReco()
+check(O.state == "done", "done after 5 steps")
+endCombat()
+
+-- without Blood Tap: Icy Touch x2, Plague Strike, ERW, Icy Touch x2
+bloodBase(); COOLDOWNS[S(BT)] = 40
+k, n = dkReco(); check(k == "it" and n:find("1/6", 1, true), "Blood Tap on cooldown: 6 steps: " .. tostring(n))
+endCombat()
+
+-- pull aborted: the pull cast without combat
+bloodBase(); cast(IT); check(O.state == "run", "pull cast")
+upd(); check(O.state == "run", "waits for the combat flag a moment")
+SetNow(GetTime() + 4); upd(); check(O.state == nil, "no combat after the pull cast: armed again")
+-- pull aborted in combat (evade / reset): out of combat ends it
+pull(); cast(IT); upd(); check(O.state == "run", "opener runs")
+endCombat(); check(O.state == nil, "combat over: opener gone, armed again")
+
+-- one stray GCD: continue with what is possible; the second ends it
+bloodBase(); pull(); cast(IT); runes({ [5] = 10 })
+cast(DS); runes({ [3] = 10, [5] = 10, [6] = 10 }) -- Death Strike took the other Frost rune
+upd(3); k, n = dkReco()
+check(O.state == "run" and O.stray == 1 and k == "ps", "after one stray Death Strike: the 2nd Icy Touch (no Frost rune) skipped, Plague Strike: " .. tostring(k) .. " " .. tostring(n))
+cast(HS); upd(); check(O.state == "done", "a second stray GCD ends the opener")
+endCombat()
+
+-- no opener on a target below full health (mid-fight, after a battle res) or when combat started long ago
+bloodBase(); TARGET_HP = 60; k, n = dkReco(); check(not tostring(n):find("Opener", 1, true), "target at 60 %: no opener offered")
+cast(IT); check(O.state == nil, "no start on a hurt target"); pull(); upd(); check(O.state == "done", "no opener in this fight")
+TARGET_HP = 100; endCombat()
+bloodBase(); pull(); M.dkCombat.start = GetTime() - 10; upd(); check(O.state == "done", "combat running for 10 s: no opener")
+endCombat()
+bloodBase(); pull(); M.dkCombat.start = nil; upd(); check(O.state == "done", "combat start unknown (reload in combat): no opener")
+endCombat()
+-- in combat without a target first: stays armed for the first seconds
+bloodBase(); NOTARGET = true; pull(); upd(); check(O.state == nil, "no target yet: still armed")
+NOTARGET = nil; k, n = dkReco(); check(O.state == "run" and k == "it", "target taken in the first seconds: opener")
+endCombat()
+
+-- pulls: Death Grip first is fine, Death Strike first means no opener
+bloodBase(); cast(GRIP); pull(); k, n = dkReco()
+check(O.state == "run" and k == "it" and n:find("1/9", 1, true), "Death Grip pull: opener: " .. tostring(n))
+endCombat()
+bloodBase(); cast(DS); pull(); k = dkReco(); check(O.state == "done", "Death Strike pull: no opener")
+endCombat()
+-- option off: no opener at all
+bloodBase(false); k, n = dkReco(); check(k == "it" and not tostring(n):find("Opener", 1, true), "option off: plain rotation (Frost Fever missing): " .. tostring(n))
+pull(); cast(IT); upd(); check(O.state == nil, "option off: never runs")
+endCombat()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "BLOOD_OPENER OK"
+'''
+
+# Single-target priority, Death runes, Glyph of Disease, Rune Strike side glow, Death Coil at 80,
+# Horn, Blood Tap, ERW, Blade Barrier, AoE.
+BLOOD_ROTA = r'''
+upd()
+fight()
+local k, n
+dis(nil, 15); k, n = dkReco(); check(k == "it" and n:find(S(55095), 1, true), "Frost Fever missing: Icy Touch: " .. tostring(k) .. " " .. tostring(n))
+dis(15, nil); k = dkReco(); check(k == "ps", "Blood Plague missing: Plague Strike: " .. tostring(k))
+dis(15, 15); k = dkReco(); check(k == "ds" and st("ds") == "glow", "Frost + Unholy pair: Death Strike: " .. tostring(k))
+runes({ nil, nil, 5, 5, 5, 5 }); k = dkReco(); check(k == "hs", "Blood rune: Heart Strike: " .. tostring(k))
+KNOWN[HS] = false; k, n = dkReco(); check(k == "hs" and n:find(S(BS), 1, true), "no Heart Strike: Blood Strike on the hs button: " .. tostring(n)); KNOWN[HS] = nil
+runes({ nil, nil, 5, 5, 5, 5 }, { 4 }); k, n = dkReco(); check(k == "it", "Death rune ready (Blood one too): Icy Touch first: " .. tostring(k) .. " " .. tostring(n))
+-- hurt: Death Strike with Death runes, red
+PLAYER_HP = 60; COOLDOWNS[S(VB)] = 50; COOLDOWNS[S(IBF)] = 100; COOLDOWNS[S(RT)] = 20
+runes({ nil, nil, 5, 5, 5, 5 }, { 4, 4 }); k = dkReco(); check(k == "ds" and st("ds") == "urgent", "health 60 %: Death Strike with two Death runes, red: " .. tostring(k))
+PLAYER_HP = nil; COOLDOWNS = {}
+-- lone runes
+COOLDOWNS[S(BT)] = 30
+runes({ 5, 5, 5, 5 }); k = dkReco(); check(k == "it", "lone Frost: Icy Touch: " .. tostring(k))
+runes({ 5, 5, 1, 1 }); k, n = dkReco(); check(k == "ds" and st("ds") == "prep" and n:find(S(DS), 1, true), "Frost ready, Unholy in 1 s: kept for Death Strike (blue): " .. tostring(k) .. " " .. tostring(n))
+runes({ 5, 5, nil, nil, 5, 5 }); dis(15, 3); k = dkReco(); check(k == "ps", "lone Unholy, Blood Plague 3 s: Plague Strike: " .. tostring(k))
+dis(15, 12); k = dkReco(); check(k ~= "ps", "lone Unholy, Blood Plague 12 s: kept: " .. tostring(k))
+COOLDOWNS = {}
+-- Glyph of Disease
+runes({}); dis(2.5, 2.8); k = dkReco(); check(k == "ds", "no glyph, diseases 2.5 s: no refresh yet: " .. tostring(k))
+dis(0.8, 10); k = dkReco(); check(k == "it", "no glyph, Frost Fever 0.8 s: Icy Touch: " .. tostring(k))
+GLYPHS[2] = 63334; FireEvent("PLAYER_TALENT_UPDATE")
+dis(2.5, 2.8); k, n = dkReco(); check(k == "pest" and n:find(S(PEST), 1, true), "glyph, both below 3 s: Pestilence: " .. tostring(k))
+dis(2.5, 12); k = dkReco(); check(k == "pest", "glyph, one below 3 s: Pestilence refreshes both: " .. tostring(k))
+dis(0.8, 10); k = dkReco(); check(k == "pest", "glyph, Frost Fever 0.8 s: Pestilence, not Icy Touch: " .. tostring(k))
+runes({ 5, 5 }); k = dkReco(); check(k == "it", "glyph but no Blood/Death rune: Icy Touch: " .. tostring(k))
+dis(10, 10); runes({ 5, 5, nil, nil, 5, 5 }); k = dkReco(); check(k ~= "ps", "glyph: lone Unholy never for Plague Strike: " .. tostring(k))
+GLYPHS = {}; FireEvent("PLAYER_TALENT_UPDATE"); dis(15, 15)
+-- Rune Strike side glow, kept 20 runic power for IBF / AMS
+USABLE[S(RS)] = nil; PLAYER_RP = 30; runes({})
+k = dkReco(); check(k == "ds" and side("rs") == "glow" and st("rs") == "glow", "Rune Strike usable: side glow next to Death Strike")
+PLAYER_RP = 10; dkReco(); check(side("rs") == nil and st("rs") ~= "glow", "Rune Strike with 10 RP: no glow")
+PLAYER_RP = 30; PLAYER_HP = 38; COOLDOWNS[S(VB)] = 50; COOLDOWNS[S(IBF)] = 100; COOLDOWNS[S(RT)] = 20
+dkReco(); check(side("rs") == nil, "health near the IBF threshold: 20 RP kept, no Rune Strike at 30")
+PLAYER_RP = 45; dkReco(); check(side("rs") == "glow", "... at 45 RP Rune Strike again")
+PLAYER_HP = nil; COOLDOWNS = {}; PLAYER_RP = 30
+M.dkTank.state.pungentAt = GetTime() + 5; dkReco(); check(side("rs") == nil, "Pungent Blight expected in 5 s: RP kept for AMS")
+M.dkTank.state.pungentAt = nil; dkReco(); check(side("rs") == "glow", "no Pungent Blight expected: Rune Strike")
+USABLE[S(RS)] = false
+-- all runes down: Horn, Blood Tap, Death Coil, ERW
+runes({ 10, 10, 10, 10, 10, 10 }); PLAYER_RP = 0
+k = dkReco(); check(k == "how", "all runes down: Horn of Winter (runic power): " .. tostring(k))
+COOLDOWNS[S(HOW)] = 15; k = dkReco(); check(k == "bt", "both Blood runes down: Blood Tap: " .. tostring(k))
+COOLDOWNS[S(BT)] = 40; PLAYER_RP = 79; k = dkReco(); check(k == "erw", "79 RP: no Death Coil; all runes empty: ERW: " .. tostring(k))
+PLAYER_RP = 80; k, n = dkReco(); check(k == "dc" and n:find("80", 1, true), "80 RP: Death Coil: " .. tostring(k) .. " " .. tostring(n))
+USABLE[S(RS)] = nil; k = dkReco(); check(k == "dc" and side("rs") == "glow", "80 RP and Rune Strike: Death Coil + Rune Strike glow")
+USABLE[S(RS)] = false; PLAYER_RP = 50
+MH.db.profile.dkBloodErw = "off"; k = dkReco(); check(k == "ds" and st("ds") == "prep", "ERW option off: the next spell, blue: " .. tostring(k))
+MH.db.profile.dkBloodErw = "empty"
+runes({ 10, 10, 10, 10, 1, 10 }); k = dkReco(); check(k ~= "erw", "a Frost rune back in 1 s: no ERW: " .. tostring(k))
+PLAYER_HP = 50; COOLDOWNS[S(VB)] = 50; COOLDOWNS[S(IBF)] = 100; COOLDOWNS[S(RT)] = 20
+runes({ 1, 1, 6, 6, 6, 6 }); k = dkReco(); check(k == "erw" and st("erw") == "urgent", "hurt, Death Strike 6 s away: ERW (emergency): " .. tostring(k))
+PLAYER_HP = nil; COOLDOWNS = {}
+AURAS.player = {}; runes({}); k = dkReco(); check(k == "ds", "Horn missing but runes ready: runes first: " .. tostring(k))
+runes({ 5, 5, 5, 5, 5, 5 }); COOLDOWNS[S(BT)] = 40; k = dkReco(); check(k == "how", "Horn missing: Horn of Winter: " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW } }; COOLDOWNS = {}
+-- Blade Barrier: one Blood slot recharging, the other ready: spend it (both on cooldown trigger the effect)
+runes({ 5, nil, nil, 5, 5, 5 }, { [3] = 4 }); k = dkReco(); check(k == "it", "no Blade Barrier talent: Death rune first: " .. tostring(k))
+TALENTS = { { tab = 1, id = 49182, rank = 5 } }; FireEvent("PLAYER_TALENT_UPDATE")
+k, n = dkReco(); check(k == "hs" and n:find(S(49182), 1, true), "Blade Barrier: the last ready Blood rune first: " .. tostring(k) .. " " .. tostring(n))
+runes({}); k = dkReco(); check(k == "ds", "both Blood runes ready: normal order (Death Strike): " .. tostring(k))
+TALENTS = {}; FireEvent("PLAYER_TALENT_UPDATE")
+-- AoE mode
+Slash("aoe an"); runes({})
+k, n = dkReco(); check(k == "dnd", "AoE: Death and Decay: " .. tostring(k))
+COOLDOWNS[S(DND)] = 20; dis(nil, 15); k = dkReco(); check(k == "it", "AoE: Frost Fever missing: Icy Touch: " .. tostring(k))
+dis(15, 15); k = dkReco(); check(k == "pest", "AoE: diseases up: Pestilence to spread: " .. tostring(k))
+cast(PEST); k = dkReco(); check(k == "bb", "AoE: spread done: Blood Boil: " .. tostring(k))
+cast(IT); k = dkReco(); check(k == "pest", "AoE: new Icy Touch after the spread: Pestilence again: " .. tostring(k))
+cast(PEST); runes({ 5, 5 }); PLAYER_HP = 60; COOLDOWNS[S(VB)] = 50; COOLDOWNS[S(IBF)] = 100; COOLDOWNS[S(RT)] = 20
+k = dkReco(); check(k == "ds" and st("ds") == "urgent", "AoE: no Blood rune, hurt: Death Strike: " .. tostring(k))
+PLAYER_HP = nil; COOLDOWNS = { [S(DND)] = 20 }; runes({ 5, 5, 5, 5 }); k = dkReco(); check(k == "it", "AoE: only Frost: Icy Touch: " .. tostring(k))
+Slash("aoe aus")
+endCombat()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "BLOOD_ROTA OK"
+'''
+
+# Defensive slot: health thresholds, staggering, boss moments -> AMS / IBF / VB, no stacking,
+# Rune Tap and Death Pact as side highlights, Mark of Blood button, taunt over the rotation.
+BLOOD_DEF = r'''
+upd()
+fight()
+local k, n
+PLAYER_HP = 45; k, n = dkReco()
+check(k == "ds" and side("rt") == "urgent" and st("rt") == "urgent" and n:find(S(RT), 1, true), "45 %: Rune Tap red next to Death Strike: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_HP = 38; k, n = dkReco(); check(k == "vb" and st("vb") == "urgent" and side("rt") == "urgent", "38 %: Vampiric Blood + Rune Tap: " .. tostring(k))
+AURAS.player[#AURAS.player + 1] = { S(VB), 0, GetTime() + 8, VB }
+PLAYER_HP = 25; k = dkReco(); check(k ~= "ibf" and k ~= "vb" and side("rt") == "urgent", "Vampiric Blood up, 25 %: no IBF on top, Rune Tap only: " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW } }
+k = dkReco(); check(k == "ibf" and st("ibf") == "urgent" and side("rt") == "urgent", "25 %, nothing up: Icebound Fortitude (Rune Tap next to it): " .. tostring(k))
+AURAS.player[#AURAS.player + 1] = { S(IBF), 0, GetTime() + 10, IBF }
+PLAYER_HP = 35; k = dkReco(); check(k ~= "vb" and k ~= "ibf", "IBF up, 35 %: Vampiric Blood waits (staggered): " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW } }; COOLDOWNS[S(IBF)] = 100
+k = dkReco(); check(k == "vb", "IBF over (on cooldown), 35 %: Vampiric Blood: " .. tostring(k))
+COOLDOWNS[S(RT)] = 20; PLAYER_HP = 45; k = dkReco(); check(side("rt") == nil, "Rune Tap on cooldown: no side highlight")
+COOLDOWNS = {}; PLAYER_RP = 10; PLAYER_HP = 25; k = dkReco(); check(k == "vb", "IBF needs 20 RP: Vampiric Blood instead: " .. tostring(k)); PLAYER_RP = 50
+MH.db.profile.dkDefHp = false; k = dkReco(); check(k ~= "ibf" and k ~= "vb" and side("rt") == nil, "health thresholds off: nothing: " .. tostring(k))
+MH.db.profile.dkDefHp = true; MH.db.profile.dkIbfPct = 20; k = dkReco(); check(k == "vb", "IBF threshold 20 %: at 25 % Vampiric Blood: " .. tostring(k))
+MH.db.profile.dkIbfPct = 30; PLAYER_HP = nil
+-- Death Pact (option, with a ghoul), off the GCD
+MH.db.profile.dkUsePact, MH.db.profile.dkUseMoB = true, true; PET = true; PLAYER_HP = 25; COOLDOWNS[S(IBF)] = 100; COOLDOWNS[S(VB)] = 50
+k = dkReco(); check(not shown("mob") and not shown("pact") and side("pact") == nil and k ~= "mob", "options switched on in combat: buttons and recommendations wait: " .. tostring(k))
+endCombat(); check(shown("mob") and shown("pact"), "after combat: Mark of Blood and Death Pact on the bar")
+fight(); PET = true; PLAYER_HP = 25; COOLDOWNS[S(IBF)] = 100; COOLDOWNS[S(VB)] = 50
+k = dkReco(); check(side("pact") == "urgent" and side("rt") == "urgent", "Death Pact option, 25 %, ghoul out: red side highlight with Rune Tap")
+PET = false; k = dkReco(); check(side("pact") == nil, "no ghoul: no Death Pact")
+PLAYER_HP = 38
+k = dkReco(); check(k == "mob", "38 %, Vampiric Blood on cooldown: Mark of Blood: " .. tostring(k))
+DEBUFFS.target[#DEBUFFS.target + 1] = { S(MOB), 0, GetTime() + 15, MOB }; k = dkReco(); check(k ~= "mob", "Mark of Blood already on the target: " .. tostring(k))
+MH.db.profile.dkUseMoB, MH.db.profile.dkUsePact = false, false; PLAYER_HP = nil; COOLDOWNS = {}
+endCombat(); check(not shown("mob") and not shown("pact"), "options off: buttons gone after combat")
+for _, key in ipairs(BLOOD_SET) do check(shown(key), "Blood set intact: " .. key) end
+-- boss moments: magic -> AMS (else IBF), physical -> IBF (else VB); nothing when covered
+fight(); boss(36626, "Fauldarm", ME)
+cl("SPELL_CAST_START", nil, nil, 69195); k, n = dkReco()
+check(k == "ams" and st("ams") == "urgent" and n:find(S(69195), 1, true), "Pungent Blight (nature): Anti-Magic Shell: " .. tostring(k) .. " " .. tostring(n))
+COOLDOWNS[S(AMS)] = 30; k = dkReco(); check(k == "ibf", "AMS on cooldown: Icebound Fortitude: " .. tostring(k)); COOLDOWNS = {}
+AURAS.player[#AURAS.player + 1] = { S(AMS), 0, GetTime() + 4, AMS }; k = dkReco(); check(k ~= "ams" and k ~= "ibf", "AMS already up: nothing on top: " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW }, { S(IBF), 0, GetTime() + 9, IBF } }; k = dkReco(); check(k ~= "ams" and k ~= "ibf", "IBF up: covered: " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW } }
+endCombat()
+fight(); boss(37813, "Todesbringer Saurfang", ME); THREAT.target = { true, 3, 100, 100 }
+cl("SPELL_AURA_APPLIED", TARGETGUID, "Saurfang", 72737); k = dkReco(); check(k == "ibf", "Saurfang Frenzy (physical): IBF: " .. tostring(k))
+COOLDOWNS[S(IBF)] = 100; k = dkReco(); check(k == "vb", "IBF on cooldown: Vampiric Blood: " .. tostring(k)); COOLDOWNS = {}
+AURAS.player[#AURAS.player + 1] = { S(AMS), 0, GetTime() + 4, AMS }; k = dkReco(); check(k == "ibf", "AMS doesn't cover a physical hit: IBF: " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW }, { S(VB), 0, GetTime() + 8, VB } }; k = dkReco(); check(k ~= "ibf" and k ~= "vb", "Vampiric Blood up: covered: " .. tostring(k))
+AURAS.player = { { S(HOW), 0, GetTime() + 300, HOW } }
+endCombat()
+fight(); boss(36597, "Der Lichkönig", ME)
+cl("SPELL_CAST_SUCCESS", "GUID-player", "Kahuchan", 69409); k = dkReco(); check(k == "ams", "Soul Reaper (shadow) on me: AMS: " .. tostring(k))
+PLAYER_RP = 10; USABLE[S(RS)] = nil; k = dkReco(); check(k ~= "ams" and k ~= "ibf" and side("rs") == nil, "10 RP: neither AMS nor IBF, no Rune Strike: " .. tostring(k))
+PLAYER_RP = 30; k = dkReco(); check(k == "ams", "30 RP: AMS: " .. tostring(k)); USABLE[S(RS)] = false; PLAYER_RP = 50
+endCombat()
+fight(); boss(36853, "Sindragosa", ME); THREAT.target = { true, 3, 100, 100 }
+cl("SPELL_CAST_START", nil, nil, 69649); k = dkReco(); check(k == "ams", "Frost Breath while tanking: AMS: " .. tostring(k))
+DEBUFFS.player = { { S(70127), 6, GetTime() + 8, 70127 } }; SetNow(GetTime() + 4); k = dkReco()
+check(k == "ibf", "Mystic Buffet 6 stacks: IBF first: " .. tostring(k))
+endCombat()
+fight(); boss(34796, "Gormok der Pfähler", ME)
+cl("SPELL_CAST_START", nil, nil, 66330); k = dkReco(); check(k ~= "ibf" and k ~= "vb", "Gormok Stomp: off by default: " .. tostring(k))
+MH.db.profile.dkD_stomp = true; k = dkReco(); check(k == "ibf", "Stomp on: IBF: " .. tostring(k)); MH.db.profile.dkD_stomp = false
+endCombat()
+-- Festergut: Pungent Blight predicted after the 3rd inhale keeps runic power
+fight(); boss(36626, "Fauldarm", ME); USABLE[S(RS)] = nil; PLAYER_RP = 30
+k = dkReco(); check(side("rs") == "glow", "Rune Strike glows before")
+cl("SPELL_AURA_APPLIED_DOSE", TARGETGUID, "Fauldarm", 69166, 3); SetNow(GetTime() + 27); k = dkReco()
+check(side("rs") == nil and k ~= "ams", "Pungent Blight expected in ~6 s: 20 RP kept, no defensive yet: " .. tostring(k))
+SetNow(GetTime() + 5); k = dkReco(); check(k == "ams", "Pungent Blight about to come (prediction): AMS: " .. tostring(k))
+USABLE[S(RS)] = false
+endCombat()
+-- taunt (Dark Command, Death Grip fallback, no runes) over the opener and the rotation
+bloodBase(); pull(); INSTANCE = { type = "raid", difficulty = 2, dynamic = 0 }
+boss(36626, "Fauldarm", TANKY); upd(4)
+DEBUFFS.targettarget = { { S(72553), 6, GetTime() + 90, 72553 } }
+runes({ 10, 10, 10, 10, 10, 10 }); k, n = dkReco()
+check(k == "dcmd" and st("dcmd") == "urgent" and n:find("Opener", 1, true), "taunt with all runes down, over the opener (its note kept): " .. tostring(k) .. " " .. tostring(n))
+COOLDOWNS[S(DCMD)] = 6; k = dkReco(); check(k == "grip", "Dark Command on cooldown: Death Grip: " .. tostring(k))
+local before = #M.dkOpener.steps; cast(GRIP); check(#M.dkOpener.steps == before and M.dkOpener.state == "run", "a taunt cast doesn't move the opener")
+INSTANCE = nil; COOLDOWNS = {}; DEBUFFS.targettarget = nil
+endCombat()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "BLOOD_DEF OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
@@ -2499,6 +2798,7 @@ CLASS_RUNS = (
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
     ("DEATHKNIGHT", "{ 51, 0, 20 }", (("dk_login", DKCOMMON + DK_LOGIN), ("dk_tankcore", DKCOMMON + DK_TANKCORE))),
     ("DEATHKNIGHT", "{ 0, 17, 54 }", (("dk_unholy", DKCOMMON + DK_UNHOLY), ("runes", DKCOMMON + RUNES))),
+    ("DEATHKNIGHT", "{ 51, 0, 20 }", (("blood_opener", DKCOMMON + BLOODCOMMON + BLOOD_OPENER), ("blood_rota", DKCOMMON + BLOODCOMMON + BLOOD_ROTA), ("blood_def", DKCOMMON + BLOODCOMMON + BLOOD_DEF))),
 )
 
 GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|gespeichert|Befehle|Ziel|Hose|Eisblock|Feuerball|Kampf|Lauf|keine?|nach|anzeigen|AUS|AN)\b")
@@ -2506,7 +2806,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "BLOOD_OPENER OK", "BLOOD_ROTA OK", "BLOOD_DEF OK", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 
