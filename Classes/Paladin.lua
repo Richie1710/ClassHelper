@@ -10,10 +10,7 @@
 local M = select(2, ...).M
 if not M then return end
 local L, E = M.L, M.L_EN
--- Option names/descriptions are functions: built at file load (before the language setting is read),
--- they follow /ch lang at display time (AceConfig r960 accepts functions for name and desc).
-function M.LF(s) return function() return L(s) end end
-local LF = M.LF
+local LF = M.LF -- shared helpers: Classes\Common.lua
 
 local P = { ICON_SPELL = 20375, BUFF_ICON_SPELL = 20217 } -- minimap icons: Seal of Command, Blessing of Kings
 M.CLASS_MODULES.PALADIN = P
@@ -142,22 +139,15 @@ E["Zorn der Gerechtigkeit aktiv - nicht gewünscht"] = "Righteous Fury active - 
 local function Name(id) return GetSpellInfo(id) end
 function M.PalName(id) return GetSpellInfo(id) end
 
--- Righteous Defense on the boss's target (friendly): the "target of target" of my hostile target.
-function M.PalMacro(id, cond)
-    local n = Name(id) or tostring(id)
-    return "#showtooltip " .. n .. "\n/cast " .. (cond and (cond .. " ") or "") .. n
-end
+-- "#showtooltip / /cast [cond] name" (Classes\Common.lua), e.g. Righteous Defense on the boss's
+-- target (friendly): the "target of target" of my hostile target.
+M.PalMacro = M.SpellMacro
 
 -- Talent tree with the most points: 1 Holy, 2 Protection, 3 Retribution (no talents: Retribution).
 function P.DesiredRota()
     local mode = M.cfg and M.cfg.palRotationMode or "auto"
     if mode == "prot" or mode == "ret" or mode == "holy" then return mode end
-    local group = GetActiveTalentGroup and GetActiveTalentGroup(false, false) or nil
-    local best, most = 3, 0
-    for tab = 1, 3 do
-        local _, _, points = GetTalentTabInfo(tab, false, false, group)
-        if (points or 0) > most then best, most = tab, points end
-    end
+    local best = M.TalentTree(3)
     if best == 1 then return "holy" elseif best == 2 then return "prot" end
     return "ret"
 end
@@ -173,71 +163,12 @@ function M.PalModeText()
     return P.RotaName(mode)
 end
 
--- Player auras: one scan of buffs and debuffs per update into maps by spell ID and by name (the first
--- aura of a kind wins, as in the aura order). Rescanned when GetTime() moved on or after UNIT_AURA
--- on the player, so the many checks of one tick (seals, aura, blessings, Forbearance, rotation)
--- share a single pass. Entry: { name, remain, count, spellId, caster, expires } (remain 999 = no expiry).
-local scan = { buffId = {}, buffName = {}, debuffId = {}, debuffName = {} }
-local function ScanList(func, byId, byName, now)
-    wipe(byId); wipe(byName)
-    for i = 1, 40 do
-        local n, _, _, count, _, _, expires, caster, _, _, spellId = func("player", i)
-        if not n then break end
-        local e = { name = n, count = count or 0, spellId = spellId, caster = caster, expires = expires,
-            remain = (expires and expires > 0) and math.max(expires - now, 0) or 999 }
-        if spellId and not byId[spellId] then byId[spellId] = e end
-        if not byName[n] then byName[n] = e end
-    end
-end
-function M.PalAuraScan()
-    local now = GetTime()
-    if scan.at ~= now then
-        scan.at = now
-        ScanList(UnitBuff, scan.buffId, scan.buffName, now)
-        ScanList(UnitDebuff, scan.debuffId, scan.debuffName, now)
-        M.palAuraScans = (M.palAuraScans or 0) + 1
-    end
-    return scan
-end
-function M.PalAuraDirty() scan.at = nil end
-function P.UNIT_AURA(unit) if unit == "player" then scan.at = nil end end
-
--- Aura entry by spell ID only (e.g. a hidden marker that carries the name of a real spell).
-function M.PalBuffById(id) return M.PalAuraScan().buffId[id] end
-function M.PalDebuffById(id) return M.PalAuraScan().debuffId[id] end
-
--- Lookup keys per idList (one spell ID or a list): the IDs and their names (every rank, any
--- language), built once per key; the names come from GetSpellInfo and are cached with the key.
-local auraKeys = {}
-local function Keys(idList)
-    local k = auraKeys[idList]
-    if not k then
-        k = { ids = {}, names = {} }
-        for _, id in ipairs(type(idList) == "table" and idList or { idList }) do
-            k.ids[#k.ids + 1] = id
-            local n = Name(id)
-            if n then k.names[#k.names + 1] = n end
-        end
-        auraKeys[idList] = k
-    end
-    return k
-end
-local function Find(idList, byId, byName)
-    local k = Keys(idList)
-    for _, id in ipairs(k.ids) do
-        local e = byId[id]
-        if e then return true, e.remain, e.name, e.spellId, e.count, e end
-    end
-    for _, n in ipairs(k.names) do
-        local e = byName[n]
-        if e then return true, e.remain, e.name, e.spellId, e.count, e end
-    end
-    return false, 0, nil, nil, 0
-end
-
--- Buff / debuff on the player by any of the IDs or their names: up, remain, name, spellId, count, entry.
-function M.PalHasAura(idList) local s = M.PalAuraScan(); return Find(idList, s.buffId, s.buffName) end
-function M.PalHasDebuff(idList) local s = M.PalAuraScan(); return Find(idList, s.debuffId, s.debuffName) end
+-- Player auras: the shared one-scan-per-update of Classes\Common.lua (M.AuraScan, M.HasAura, ...);
+-- the Paladin names stay as aliases.
+M.PalAuraScan, M.PalAuraDirty = M.AuraScan, M.AuraDirty
+M.PalBuffById, M.PalDebuffById = M.BuffById, M.DebuffById
+M.PalHasAura, M.PalHasDebuff = M.HasAura, M.HasDebuff
+P.UNIT_AURA = M.AuraUnitEvent
 
 -- -----------------------------------------------------------------------------------------------
 -- PallyPower (optional, read only: nothing here ever writes its tables)
@@ -531,11 +462,7 @@ local function CheckBlessing(data, btn)
     return up, remain, name
 end
 
-local function Tip(lines)
-    return function(self)
-        for _, l in ipairs(lines(self)) do GameTooltip:AddLine(l, 0.7, 0.9, 1, true) end
-    end
-end
+local Tip = M.Tip
 
 function P.BuffList()
     local list = {
@@ -589,26 +516,7 @@ function P.LayoutBuffs(rota)
     if not M.buffBar then return end
     if InCombatLockdown() then M.palLayoutPending = true; return end
     M.palLayoutPending = nil
-    local x = 8
-    for _, data in ipairs(M.buffList) do
-        local btn = M.buffButtons[data.key]
-        if btn and not data.blessing then
-            if not data.rotas or data.rotas[rota] then
-                btn:ClearAllPoints(); btn:SetPoint("TOPLEFT", M.buffBar, "TOPLEFT", x, -8); btn:Show()
-                x = x + 43
-            else
-                btn:Hide()
-            end
-        end
-    end
-    for _, data in ipairs(M.buffList) do
-        local btn = M.buffButtons[data.key]
-        if btn and data.blessing then
-            btn:ClearAllPoints(); btn:SetPoint("TOPLEFT", M.buffBar, "TOPLEFT", x, -8)
-            x = x + 43
-        end
-    end
-    M.buffBar:SetWidth(x + 8)
+    M.LayoutBuffRow(rota, function(data) return data.blessing end)
     M.PalBlessingSlotsReset() -- own default blessings depend on the mode
 end
 
@@ -617,13 +525,9 @@ end
 -- -----------------------------------------------------------------------------------------------
 -- State snapshot handed to M.PalProtReco / M.PalRetReco (a new table each tick; they may add fields).
 function M.PalState(now)
-    local S = { now = now or GetTime(), rota = M.activeRota, aoe = M.cfg.palAoe and true or false, usingPP = M.PalUsingPP() }
-    S.targetOK = UnitExists("target") and not UnitIsDead("target") and UnitCanAttack("player", "target") and true or false
-    S.targetHpPct = S.targetOK and (UnitHealth("target") / math.max(UnitHealthMax("target") or 1, 1) * 100) or 100
-    S.hpPct = UnitHealth("player") / math.max(UnitHealthMax("player") or 1, 1) * 100
+    local S = M.BaseState(now) -- now, rota, targetOK, targetHpPct, hpPct, moving, inCombat
+    S.aoe, S.usingPP = M.cfg.palAoe and true or false, M.PalUsingPP()
     S.manaPct = (UnitPowerMax("player") or 0) > 0 and (UnitPower("player") / UnitPowerMax("player") * 100) or 100
-    S.moving = M.PlayerMoving() and true or false
-    S.inCombat = UnitAffectingCombat("player") and true or false
     S.sealWantedId = M.PalSealId()                 -- seal to keep up (PallyPower / default; Command in AoE mode)
     S.sealId, S.sealRemain = M.PalActiveSeal()     -- active seal (nil = none)
     S.sealOK = S.sealId ~= nil and S.sealId == S.sealWantedId
@@ -684,9 +588,7 @@ function M.PalStatusLines()
     }
 end
 
-local function InCombatRefuse()
-    if InCombatLockdown() then print(L("ClassHelper: Einstellungen sind im Kampf gesperrt.")); return true end
-end
+local InCombatRefuse = M.InCombatRefuse
 
 function M.PalSetMode(mode)
     M.cfg.palRotationMode = mode
@@ -717,9 +619,7 @@ M.CLASS_OPTIONS.paladin = { type = "group", name = LF("Paladin"), order = 2, hid
     status = { type = "description", order = 5, fontSize = "medium", name = function() return table.concat(M.PalStatusLines(), "\n") end },
 } }
 
-local function OnOff(a)
-    if a == "an" or a == "on" then return true elseif a == "aus" or a == "off" then return false end
-end
+local OnOff = M.OnOff
 
 -- /ch commands of the Paladin module; true = handled.
 function P.Slash(cmd, arg)

@@ -80,40 +80,22 @@ local function Name(id) return GetSpellInfo(id) end
 -- -----------------------------------------------------------------------------------------------
 -- Avenging Wrath button: Avenging Wrath + on-use trinkets in one click (all off the GCD)
 -- -----------------------------------------------------------------------------------------------
--- The slots the current macro uses (rebuilt out of combat only): the trinket recommendation reads
--- this list, so a glow never asks for a click whose macro doesn't use that trinket (e.g. a trinket
--- swapped in combat).
-M.palAwSlots = {}
+-- The shared cooldown + trinket button (Classes\Common.lua, M.CdTrinket): the AW macro also uses the
+-- on-use trinkets; M.palAwSlots = the slots the current macro holds (rebuilt out of combat only), so
+-- the trinket recommendation never asks for a click whose macro doesn't use that trinket.
+local awButton = M.CdTrinket(ID.aw)
+M.palAwSlots = awButton.slots
 function M.PalAwMacro()
-    local n = Name(ID.aw) or tostring(ID.aw)
-    local t = { "#showtooltip " .. n, "/cast " .. n }
-    local slots = {}
-    for _, slot in ipairs(M.TRINKET_SLOTS) do
-        if M.OnUseTrinket(slot) then t[#t + 1] = "/use " .. slot; slots[#slots + 1] = slot end
-    end
-    M.palAwSlots = slots
-    return table.concat(t, "\n")
+    local macro = awButton.Macro()
+    M.palAwSlots = awButton.slots
+    return macro
 end
 
 -- Trinkets of the AW macro: ready, shortest remaining cooldown (999 = none in the macro).
-function M.PalAwTrinkets()
-    local ready, best = false, 999
-    for _, slot in ipairs(M.palAwSlots) do
-        if M.OnUseTrinket(slot) then -- still the same kind of item in that slot
-            local r, remain = M.ItemSlotReady(slot)
-            ready = ready or r
-            best = math.min(best, r and 0 or remain)
-        end
-    end
-    return ready, best
-end
+M.PalAwTrinkets = awButton.Trinkets
 
 -- The button is clickable as soon as Avenging Wrath or a trinket of its macro is.
-function M.PalAwRemaining()
-    local r = M.SpellCooldownRemaining(Name(ID.aw))
-    local _, trinket = M.PalAwTrinkets()
-    return math.min(r, trinket)
-end
+M.PalAwRemaining = awButton.Remaining
 
 -- Paladin.lua creates the buttons; the AW button gets its builder here (rebuilt out of combat by
 -- RebuildSpellMacros, e.g. on UNIT_INVENTORY_CHANGED when a trinket is swapped).
@@ -131,33 +113,14 @@ end
 -- -----------------------------------------------------------------------------------------------
 -- State helpers
 -- -----------------------------------------------------------------------------------------------
--- Remaining real cooldown of a spell, 999 when unknown or not available. A cooldown no longer than
--- the GCD counts as 0; right after the spell's own cast (M.JUST_CAST) while the client still shows
--- only the GCD, it isn't ready.
-function M.PalRetRemain(id, now)
-    if not M.KnowsSpell(id) then return 999 end
-    local name = Name(id)
-    local start, duration, enabled = GetSpellCooldown(name)
-    if not start or enabled == 0 then return 999 end
-    local gcdOnly = start == 0 or duration == 0 or duration <= M.GCD_MAX
-    if gcdOnly then
-        if now - (M.lastCastAt[name] or -100) < M.JUST_CAST then return 999 end
-        return 0
-    end
-    return math.max(start + duration - now, 0)
-end
+-- Remaining real cooldown of a spell (Classes\Common.lua, M.SpellRemain): 999 when unknown or not
+-- available, a cooldown no longer than the GCD counts as 0, right after the spell's own cast
+-- (M.JUST_CAST) while the client still shows only the GCD it isn't ready.
+M.PalRetRemain = M.SpellRemain
 
-local function Usable(id)
-    local n = Name(id)
-    if not n or not IsUsableSpell then return true end
-    return IsUsableSpell(n) and true or false
-end
-
+local Usable = M.Usable
 -- In range of the target: false only when the client says so (nil = no range info).
-local function InRange(id)
-    local n = Name(id)
-    return not (n and IsSpellInRange and IsSpellInRange(n, "target") == 0)
-end
+local function InRange(id) return M.InRange(id, "target") end
 
 -- Avenging Wrath blocked by its marker (buff or debuff, by ID) or, only while the marker has never
 -- been seen this session, a fresh Forbearance.
@@ -170,15 +133,8 @@ function M.PalAwBlocked()
     return remain > R.FORBEARANCE_FRESH
 end
 
--- Time to die of the target itself (its own health samples, not the boss unit the Mage's Arcane
--- burn model prefers): Consecration is about the mob in front of me. nil = unknown.
-function M.PalTargetTTD(now, targetOK)
-    M.SampleTargetHealth(now, targetOK)
-    if not targetOK then return nil end
-    local guid = UnitGUID("target")
-    M.ttdGuid, M.ttdSamples = guid, (guid and M.ttdByGuid[guid]) or {}
-    return (M.TimeToDie())
-end
+-- Time to die of the target itself (Classes\Common.lua): Consecration is about the mob in front of me.
+M.PalTargetTTD = M.TargetTTD
 
 function M.PalRetCombatLog(...) end
 

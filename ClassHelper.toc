@@ -9,6 +9,8 @@
 ## SavedVariablesPerCharacter: ClassHelperLegacyDB
 embeds.xml
 ClassHelper.lua
+Classes\Common.lua
+Classes\TankCore.lua
 Classes\Paladin.lua
 Classes\PaladinProt.lua
 Classes\PaladinRet.lua
