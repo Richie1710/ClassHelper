@@ -1,6 +1,6 @@
 # ClassHelper
 
-Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (Interface 30300), made for private servers. Works on German and English clients. It picks the module for your class and the rotation for your spec automatically. Currently: **Mage** (Fire, Arcane, Frost), **Paladin** (Protection, Retribution, Holy buff bar) and **Druid** (bear tank). Other classes get the shared parts (buff bar with flask and food, analyzer). Formerly called *MageHelper*.
+Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (Interface 30300), made for private servers. Works on German and English clients. It picks the module for your class and the rotation for your spec automatically. Currently: **Mage** (Fire, Arcane, Frost), **Paladin** (Protection, Retribution, Holy buff bar) and **Druid** (bear tank, Balance owl). Other classes get the shared parts (buff bar with flask and food, analyzer). Formerly called *MageHelper*.
 
 *Deutsche Kurzfassung weiter unten.*
 
@@ -46,6 +46,18 @@ Für Druiden mit Schwerpunkt Wilder Kampf gibt es eine Bärenleiste für Tanks. 
 - **Befehle:** `/ch rota auto|baer`, `/ch aoe auto|an|aus`, `/ch spott an|aus`, `/ch zermalmen 20-100` (Wutschwelle für Zermalmen), `/ch baer` (Status). Alle Werte stehen auch im Einstellungsfenster unter *Druide*, *Bär: Rotation* und *Bär: Verteidigung und Spott*.
 - Die Reihenfolge folgt der SimulationCraft-Liste von 2010 und den damaligen Bärenguides; sie ist nicht im Spiel gegen Messwerte geprüft.
 
+## Druide (Eule)
+
+Für Druiden mit Schwerpunkt Gleichgewicht gibt es eine Eulenleiste. Sie erscheint nur in Moonkingestalt, wenn Gleichgewicht der Talentbaum mit den meisten Punkten ist (`/ch rota eule` zeigt sie in jeder Moonkingestalt, `/ch rota auto` stellt zurück; `/ch rota baer` bzw. `/ch rota eule` legen den Modus fest). Katze, Baum des Lebens und Reisegestalten haben keine Leiste. Die Buttons wechseln nur außerhalb des Kampfes: wer im Kampf die Gestalt wechselt, bekommt die andere Leiste erst nach dem Kampf; außerhalb der Moonkingestalt wird nichts empfohlen.
+
+- **Buttons:** feste Makros, nur das Leuchten zeigt die Empfehlung: Feenfeuer, Insektenschwarm, Mondfeuer, Zorn, Sternenfeuer, Sternenregen, Naturgewalt, Taifun, Hurrikan, Innervieren. Naturgewalt und Hurrikan sind Bodenzauber (Klick, dann auf den Boden zielen). Gewirkt wird immer der höchste bekannte Rang.
+- **Reihenfolge** (SimulationCraft-Liste von 2010 und die Balance-Guides der Zeit): Mondkingestalt fehlt (Buff-Leiste) > Feenfeuer, solange der Debuff am Ziel fehlt (mit Verbessertes Feenfeuer) > beim Laufen Mondfeuer, dann Insektenschwarm, jeweils wenn nicht auf dem Ziel (Taifun nur per Option) > Innervieren bei wenig Mana (Standard unter 20 %) > Naturgewalt auf Abklingzeit ab 5 s Kampf > Sternenregen auf Abklingzeit, aber nicht in einer Finsternis > Insektenschwarm vor Mondfeuer, nur wenn sie fehlen und keine Finsternis läuft (nie vorzeitig aufgefrischt) > Zorn, solange die Mondfinsternis ausgelöst werden soll > Sternenfeuer in der Mondfinsternis und Zorn in der Sonnenfinsternis, solange die Restdauer die Zauberzeit übersteigt > sonst Sternenfeuer als Füllzauber.
+- **Finsternis (3.3.5):** Es gibt keine Finsternis-Leiste, sie ist ein Proc: Zorn-Krits lösen die Mondfinsternis aus, Sternenfeuer-Krits die Sonnenfinsternis, je 15 s Dauer, 30 s interne Abklingzeit, nie beide zugleich. Das Addon liest die beiden Buffs und zählt die Abklingzeit selbst mit (Beginn der letzten Finsternis); die Info-Zeile zeigt die Restdauer bzw. wann die Mondfinsternis wieder auslösen kann. Zu Beginn einer Finsternis ohne DoT kommt Insektenschwarm bei Sonnenfinsternis bzw. Mondfeuer bei Mondfinsternis, am Ende ohne DoTs Insektenschwarm nach der Mond- und Mondfeuer nach der Sonnenfinsternis (Guides).
+- **Trefferwertung und Haste:** `/ch eule` (und das Einstellungsfenster unter *Eule: Rotation*) zeigt die Trefferwertung und das Cap gegen einen Boss (17 % minus 2 % je Rang Gleichgewicht der Kräfte minus 3 % durch den Feenfeuer-Debuff am Ziel, minus 1 % mit einem Draenei in der Gruppe; 26,23 Wertung je Prozent, also 263 bzw. 237 bei vollen Talenten). „Cap erreicht“ steht nur da, wenn der Debuff am Ziel liegt. Dazu die Zauberzeiten und wie viel Haste noch bis zu 1,0 s Zorn mit Natur-Gnade fehlt (32,79 Wertung je Prozent). Nur Anzeige.
+- **Buff-Leiste:** Mal der Wildnis, Moonkingestalt (ein Klick wechselt in die Gestalt und bricht sie nie ab), Flask (Frostwyrm) und Essen.
+- **Befehle:** `/ch rota auto|baer|eule`, `/ch eule` (Status, Treffer, Haste). Hinweise und Schwellen (Innervieren und Mana-Schwelle, Sternenregen, Naturgewalt, Taifun) stehen im Einstellungsfenster unter *Eule: Rotation*.
+- Die Reihenfolge folgt der SimulationCraft-Liste von 2010 und den damaligen Guides; sie ist nicht im Spiel gegen Messwerte geprüft.
+
 ## Installation
 
 1. Download `ClassHelper-vX.Y.zip` from the [latest release](https://github.com/Richie1710/ClassHelper/releases/latest).
@@ -74,6 +86,7 @@ Ace3 is embedded – no other addons are required.
 | `/ch judgement wisdom\|light`, `/ch aoe on\|off` | Paladin: Judgement, AoE mode |
 | `/ch pallypower on\|off`, `/ch pal` | Paladin: use PallyPower's settings; show seal, aura and blessings in use |
 | `/ch rota auto\|baer`, `/ch aoe auto\|an\|aus`, `/ch spott an\|aus`, `/ch zermalmen 20-100`, `/ch baer` | Druid (bear): mode, AoE mode, taunt hints, Maul rage threshold, status |
+| `/ch rota auto\|baer\|eule`, `/ch eule` | Druid: mode (bear, owl), owl status with hit cap and haste hints |
 | `/ch burn auto\|mana [percent]` | Arcane burn/conserve: time-to-die estimate or mana threshold only (10–90%) |
 | `/ch steal on\|off\|all\|worth` | Spellsteal hint on/off; *all* also recommends unlisted stealable buffs, *worth* only the list (German: `/ch raub an\|aus\|alle\|lohnend`) |
 | `/ch fm` | Open the Focus Magic target picker |
@@ -138,7 +151,7 @@ Helfer für Feuer-, Arkan- und Frostmagier in **WotLK 3.3.5a**, für deutsche un
 - **Analyzer**
 - **Einstellungsfenster mit Profilen** (`/ch config`)
 
-Klassen-Rotationshelfer für WotLK 3.3.5a, früher *MageHelper*. Er wählt das Modul passend zu Klasse und Skillung; derzeit **Magier** (Feuer, Arkan, Frost), **Paladin** (Schutz, Vergeltung, Heilig nur Buff-Leiste) und **Druide** (Bär, siehe Abschnitt *Druide (Bär)*). Paladine: Buttons und Buff-Leiste je Skillung, Richturteil wählbar (`/ch richturteil weisheit|licht`), AoE-Modus (`/ch aoe an|aus`); ist **PallyPower** geladen, werden Siegel, Aura, Zorn der Gerechtigkeit und die dir zugewiesenen Segen von dort gelesen (nie verändert, abschaltbar mit `/ch pallypower aus`). Vergeltung folgt der SimulationCraft-3.3-Reihenfolge (Siegel, Zornige Vergeltung samt Schmuckstücken, Richturteil > Kreuzfahrerstoß > Göttlicher Sturm > Weihe > Hammer des Zorns unter 20 % > Exorzismus mit Kunst des Krieges > Heiliger Zorn gegen Untote/Dämonen > Göttliche Bitte; AoE mit Heiligem Zorn weiter vorn) mit einstellbarer Wartetoleranz (Standard 0,4 s). Schutz: Spott-Empfehlung nach den echten Stapeln auf beiden Tanks (Fauldarm, Todeswisper, Sindragosa, Gormok erst wenn deine eigenen weg sind; Seuchenmord abwechselnd A2/B2/A3/B3), nie solange du laut Bedrohung tankst.
+Klassen-Rotationshelfer für WotLK 3.3.5a, früher *MageHelper*. Er wählt das Modul passend zu Klasse und Skillung; derzeit **Magier** (Feuer, Arkan, Frost), **Paladin** (Schutz, Vergeltung, Heilig nur Buff-Leiste) und **Druide** (Bär und Eule, siehe Abschnitte *Druide (Bär)* und *Druide (Eule)*). Paladine: Buttons und Buff-Leiste je Skillung, Richturteil wählbar (`/ch richturteil weisheit|licht`), AoE-Modus (`/ch aoe an|aus`); ist **PallyPower** geladen, werden Siegel, Aura, Zorn der Gerechtigkeit und die dir zugewiesenen Segen von dort gelesen (nie verändert, abschaltbar mit `/ch pallypower aus`). Vergeltung folgt der SimulationCraft-3.3-Reihenfolge (Siegel, Zornige Vergeltung samt Schmuckstücken, Richturteil > Kreuzfahrerstoß > Göttlicher Sturm > Weihe > Hammer des Zorns unter 20 % > Exorzismus mit Kunst des Krieges > Heiliger Zorn gegen Untote/Dämonen > Göttliche Bitte; AoE mit Heiligem Zorn weiter vorn) mit einstellbarer Wartetoleranz (Standard 0,4 s). Schutz: Spott-Empfehlung nach den echten Stapeln auf beiden Tanks (Fauldarm, Todeswisper, Sindragosa, Gormok erst wenn deine eigenen weg sind; Seuchenmord abwechselnd A2/B2/A3/B3), nie solange du laut Bedrohung tankst.
 
 **Installation:**
 1. `ClassHelper-vX.Y.zip` aus dem [neuesten Release](https://github.com/Richie1710/ClassHelper/releases/latest) laden und nach `Interface\AddOns\` entpacken – der Ordner `ClassHelper` ist schon drin.
