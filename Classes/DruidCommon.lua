@@ -113,17 +113,21 @@ local talentCache
 function M.DruTalentRank(id)
     local name = SN(id)
     if not name or not GetTalentInfo or not GetNumTalents then return 0 end
-    if not talentCache then
-        talentCache = {}
+    local cache = talentCache
+    if not cache then
+        -- read all three trees; only a result with at least one talent is kept (right after login the
+        -- client may answer with no talents at all, which must not be frozen as "no points anywhere")
+        cache = {}
         local group = GetActiveTalentGroup and GetActiveTalentGroup(false, false) or nil
         for tab = 1, 3 do
             for i = 1, GetNumTalents(tab) or 0 do
                 local n, _, _, _, rank = GetTalentInfo(tab, i, false, false, group)
-                if n then talentCache[n] = rank or 0 end
+                if n then cache[n] = rank or 0 end
             end
         end
+        if next(cache) ~= nil then talentCache = cache end
     end
-    return talentCache[name] or 0
+    return cache[name] or 0
 end
 function M.DruTalentsChanged() talentCache = nil end
 
@@ -142,4 +146,8 @@ function D.PLAYER_REGEN_ENABLED()
     if M.DruOwlReset then M.DruOwlReset() end
     if M.druLayoutPending and D.LayoutBuffs then D.LayoutBuffs(M.activeRota) end
 end
-D.PLAYER_DEAD = D.PLAYER_REGEN_ENABLED
+-- death: the buffs vanish, which must not look like an Eclipse that just ended
+function D.PLAYER_DEAD()
+    D.PLAYER_REGEN_ENABLED()
+    if M.DruOwlReset then M.DruOwlReset(true) end
+end

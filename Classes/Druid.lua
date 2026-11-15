@@ -111,6 +111,7 @@ E["Klick: Buff wirken"] = "Click: cast buff"
 E["Statusanzeige: rot fehlt, grün aktiv"] = "Status display: red missing, green active"
 E["keine"] = "none"
 E["Rota folgt"] = "Rotation follows"
+E["Kein Ziel"] = "No target"
 E["ClassHelper: Modus = %s"] = "ClassHelper: Mode = %s"
 E["/ch rota auto|baer|eule - Modus (auto = Talentbaum und Gestalt: Wilder Kampf + Bär, Gleichgewicht + Moonkin)"] = "/ch rota auto|bear|owl - mode (auto = talent tree and form: Feral Combat + bear, Balance + Moonkin)"
 E["Wut"] = "Rage"
@@ -355,7 +356,9 @@ function D.Update(now)
             tostring(reco), tostring(note), tostring(S.rota), tostring(S.inBear), S.rage or 0, S.lacStacks or 0, S.lacRemain or 0, tostring(S.aoe))
     end
     M.MarkRecommended(reco, urgent, prep)
-    if not reco then M.OneButtonIdle(L("Rota folgt")) end
+    if not reco then
+        M.OneButtonIdle((S.rota == "owl" and not S.targetOK) and L("Kein Ziel") or L("Rota folgt"))
+    end
     M.NoteRecommendation(reco, note)
     M.druReco, M.druNote = reco, note
     if M.KR.debugInfo then

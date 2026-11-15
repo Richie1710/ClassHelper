@@ -330,7 +330,8 @@ function NotifyInspect(u) INSPECTED = raidEntry(u); INSPECT_PENDING = true; INSP
 function GetActiveTalentGroup() return 1 end
 -- TALENT_LIST[tab] = { { spellId, rank, maxRank }, ... }: the talents GetTalentInfo walks (the name is the spell's)
 TALENT_LIST = {}
-function GetNumTalents(tab) return TALENT_LIST[tab] and #TALENT_LIST[tab] or 0 end
+TALENTS_UNREADABLE = false -- true: the client answers with no talents (right after login)
+function GetNumTalents(tab) if TALENTS_UNREADABLE then return 0 end return TALENT_LIST[tab] and #TALENT_LIST[tab] or 0 end
 function GetTalentInfo(tab, i)
   local t = TALENT_LIST[tab] and TALENT_LIST[tab][i]
   if not t then return nil end

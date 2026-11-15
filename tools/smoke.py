@@ -2783,12 +2783,48 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "OWL_STATS OK"
 '''
 
+# Round 2: talents unreadable at first, moving without cast spells, haste hint with procs, Eclipse history reset
+OWL_ROUND2 = r'''
+upd()
+owlBase()
+local p = MH.db.profile
+-- talent cache: the first read finds no talents at all and must not be frozen
+FireEvent("PLAYER_TALENT_UPDATE"); TALENTS_UNREADABLE = true
+check(M.DruTalentRank(48516) == 0, "talents unreadable: rank 0")
+TALENTS_UNREADABLE = false
+check(M.DruTalentRank(48516) == 3 and M.DruTalentRank(33592) == 2, "talents readable later (no event in between): Eclipse 3, Balance of Power 2")
+local capNo, capWith = M.DruOwlHitCaps()
+check(capNo == 341 and capWith == 263, "hit caps after the late read: " .. tostring(capNo) .. " / " .. tostring(capWith))
+-- moving, both DoTs up, Faerie Fire up: no Wrath / Starfire (cast times)
+INCOMBAT = true; MOVING = true; allDots()
+local k, n = reco(); check(k == nil and n == M.L("Laufen: kein Zauber mit Castzeit möglich") and M.KR.info.__text:find(n, 1, true), "moving, DoTs up: no cast spell, hint: " .. tostring(k) .. " " .. tostring(n))
+ecl("lunar", 12); k = reco(); check(k == nil, "moving in an Eclipse: still no cast spell: " .. tostring(k))
+MOVING = false; AURAS.player = {}; M.druOwl = {}; k = reco(); check(k == "o_wrath", "standing again: Wrath: " .. tostring(k))
+-- haste hint: a Nature's Grace proc or Bloodlust distorts the cast times
+RATINGS = { [8] = 328, [20] = 691 }
+Tick(0.1); local lines = M.DruOwlStatLines()
+check(lines[3]:find("1.17", 1, true) ~= nil, "no proc: cast times shown: " .. tostring(lines[3]))
+AURAS.player = { { S(16880), 0, GetTime() + 3, 99999 } }; Tick(0.1); lines = M.DruOwlStatLines()
+check(lines[3] == string.format(M.L("Haste: %d Wertung (%.1f%%). Zauberzeiten gerade durch %s verfälscht, ohne Proc / Bloodlust prüfen."), 691, 691 / 32.79, S(16880)) and lines[4] == nil, "Nature's Grace proc (by name): no cast times: " .. tostring(lines[3]))
+AURAS.player = { { S(32182), 0, GetTime() + 30, 32182 } }; Tick(0.1); lines = M.DruOwlStatLines()
+check(lines[3]:find(S(32182), 1, true) and lines[4] == nil, "Heroism: no cast times: " .. tostring(lines[3])); AURAS.player = {}
+-- Eclipse history: death and a long pause must not look like an Eclipse that just ended
+M.druOwl = {}; ffOnly(); ecl("lunar", 12); reco(); AURAS.player = {}; FireEvent("PLAYER_DEAD")
+k = reco(); check(M.druOwl.endedKind == nil, "after death: no 'Eclipse ended': " .. tostring(M.druOwl.endedKind))
+M.druOwl = {}; ecl("solar", 12); reco(); AURAS.player = {}; Tick(5)
+k = reco(); check(M.druOwl.endedKind == nil, "after the bar was not updated for 5 s: no 'Eclipse ended' with age 0: " .. tostring(M.druOwl.endedKind))
+ecl("lunar", 12); reco(); AURAS.player = {}; k = reco(); check(M.druOwl.endedKind == "lunar", "a normal end is still recorded: " .. tostring(M.druOwl.endedKind))
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "OWL_ROUND2 OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
     ("PALADIN", "{ 5, 11, 55 }", (("retlogin", RETLOGIN), ("ret_rota", RET_ROTA))),
     ("DRUID", "{ 8, 55, 16 }", (("druid_login", DRUID_LOGIN), ("bear_rota", BEARCOMMON + BEAR_ROTA), ("bear_def", BEARCOMMON + BEAR_DEF), ("bear_taunt", BEARCOMMON + BEAR_TAUNT))),
-    ("DRUID", "{ 58, 0, 13 }", (("owl_login", OWL_LOGIN), ("owl_rota", OWLCOMMON + OWL_ROTA), ("owl_stats", OWLCOMMON + OWL_STATS))),
+    ("DRUID", "{ 58, 0, 13 }", (("owl_login", OWL_LOGIN), ("owl_rota", OWLCOMMON + OWL_ROTA), ("owl_stats", OWLCOMMON + OWL_STATS), ("owl_round2", OWLCOMMON + OWL_ROUND2))),
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
 )
 
@@ -2797,7 +2833,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OTHERCLASS", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OWL_ROUND2 OK", "OTHERCLASS", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 

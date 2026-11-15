@@ -48,6 +48,7 @@ M.DRU_OWL_ECLIPSE_DURATION = 15    -- guides / SimC: each Eclipse lasts 15 s (th
 M.DRU_OWL_ECLIPSE_CD = 30          -- internal cooldown of each Eclipse, from its start
 M.DRU_OWL_ECLIPSE_LOCK = 15        -- while one Eclipse runs the other can't trigger: its cooldown is at least 15 s from the start
 M.DRU_OWL_ECLIPSE_SOON = 1.5       -- SimC trigger_lunar: the Lunar cooldown is ready within 1.5 s
+M.DRU_OWL_GAP = 2                  -- no state update for this long: the Eclipse history of the last update is dropped
 M.DRU_OWL_FON_DELAY = 5            -- SimC: treants from 5 s of combat
 M.DRU_OWL_DOT_KEEP = 3             -- guides: a DoT with at least this many seconds left is not refreshed at an Eclipse edge
 M.DRU_OWL_EDGE_WINDOW = 5          -- seconds after an Eclipse starts / ends in which the edge rules apply
@@ -64,7 +65,9 @@ M.DRU_OWL_GCD_MIN = 1.0            -- the global cooldown floor: a cast can't ge
 M.DRU_OWL_TALENT = { eclipse = 48516, bop = 33592, iff = 33600 } -- talent spell IDs (rank 1), looked up by name
 M.DRU_OWL_BUFF = { inn = { 29166 }, lunar = { 48518 }, solar = { 48517 } }
 M.DRU_OWL_DEBUFF = {
-    ff = { 16857, 770 },                  -- Faerie Fire (Feral) and Faerie Fire: any source counts (Misery is not read)
+    -- Faerie Fire (Feral) and Faerie Fire: any source counts. Misery (Shadow Priest, same 3 % hit) is NOT read: no
+    -- spell ID of it was verified on the client, so the hit cap only counts as confirmed with a Faerie Fire debuff.
+    ff = { 16857, 770 },
     moonfire = M.DRU_RANKS.moonfire,
     isw = M.DRU_RANKS.isw,
 }
@@ -116,6 +119,9 @@ E["DoT erneuern: %s (%.1fs)"] = "Renew DoT: %s (%.1fs)"
 E["Finsternis-Start: %s fehlt"] = "Eclipse started: %s missing"
 E["Finsternis-Ende: %s fehlt"] = "Eclipse ended: %s missing"
 E["Mana"] = "Mana"
+E["Laufen: kein Zauber mit Castzeit möglich"] = "Moving: no spell with a cast time possible"
+E["Haste: %d Wertung (%.1f%%). Zauberzeiten gerade durch %s verfälscht, ohne Proc / Bloodlust prüfen."] =
+    "Haste: %d rating (%.1f%%). Cast times currently distorted by %s, check without the proc / Bloodlust."
 E["%s: %.0fs"] = "%s: %.0fs"
 E["%s bereit in %.0fs"] = "%s ready in %.0fs"
 E["%s bereit"] = "%s ready"
@@ -142,7 +148,13 @@ E["/ch eule - Status der Eulenrota, Treffer- und Haste-Hinweise"] = "/ch owl - s
 -- M.druOwl keeps what the buffs alone can't tell: when each Eclipse started (internal cooldowns) and which
 -- one ended last. Updated from the aura scan on every state build (the owl bar is shown while it matters).
 M.druOwl = {}
-function M.DruOwlReset() M.druOwl.combatStart = nil end
+-- full = also forget the Eclipse that ran last (death, or the owl bar was not updated for a while: the buffs
+-- changed unseen, which must not be reported as an Eclipse that ended just now). The start times stay.
+function M.DruOwlReset(full)
+    local T = M.druOwl
+    T.combatStart = nil
+    if full then T.kind, T.endedKind, T.endedAt = nil, nil, nil end
+end
 
 local function CastTime(key)
     local id = ID[key]
@@ -182,6 +194,8 @@ end
 function M.DruOwlState(now)
     now = now or GetTime()
     local T = M.druOwl
+    if T.lastAt and now - T.lastAt > M.DRU_OWL_GAP then M.DruOwlReset(true) end -- bar hidden / not updated for a while
+    T.lastAt = now
     local S = { now = now, rota = M.activeRota, inOwl = D.InMoonkin() }
     S.inCombat = UnitAffectingCombat("player") and true or false
     if S.inCombat then
@@ -224,7 +238,9 @@ local function Faerie(S)
     if CastReady(S, "ffb") then return KEY.ffb, false, Note("Debuff fehlt: %s", "ffb") end
 end
 
--- 3. while moving: instants first (SimC moving=1: Moonfire, Insect Swarm if not ticking, Typhoon)
+-- 3. while moving: instants first (SimC moving=1: Moonfire, Insect Swarm if not ticking, Typhoon). SimC has no
+-- Eclipse condition here, so this also recommends a DoT while an Eclipse runs; the guides say no DoTs in an
+-- Eclipse. Kept like SimC (a DoT missing while moving costs more than one cast of Wrath / Starfire would add).
 local function Moving(S)
     if not S.moving or not S.targetOK then return nil end
     if not S.mfUp and CastReady(S, "moonfire") then return KEY.moonfire, false, Note("Beim Laufen: %s", "moonfire") end
@@ -292,6 +308,8 @@ end
 -- 8. Wrath / Starfire around the Eclipse
 local function Nuke(S)
     if not S.targetOK then return nil end
+    -- Wrath and Starfire have a cast time: not while moving (nothing is recommended, the info line says why)
+    if S.moving then return nil, false, L("Laufen: kein Zauber mit Castzeit möglich") end
     if S.triggerLunar and CastReady(S, "wrath") then return KEY.wrath, false, Note("Finsternis auslösen: %s", "wrath") end
     if S.eclipse == "lunar" and S.eclipseRemain > CastTime("starfire") and CastReady(S, "starfire") then
         return KEY.starfire, false, string.format(L("Finsternis läuft (%.1fs): %s"), S.eclipseRemain, Name("starfire") or "?")
@@ -306,10 +324,13 @@ end
 M.DRU_OWL_ORDER = { Faerie, Moving, Innervate, ForceOfNature, Starfall, Dots, Nuke }
 
 function M.DruOwlRotation(S)
+    local hint
     for _, f in ipairs(M.DRU_OWL_ORDER) do
         local k, u, n, p = f(S)
         if k then return k, u, n, p end
+        hint = hint or n -- a rule without a key may still explain why nothing is recommended
     end
+    return nil, false, hint
 end
 
 function M.DruOwlReco(S) return M.DruOwlRotation(S) end
@@ -377,7 +398,13 @@ function M.DruOwlStatLines()
     end
     local haste = GetCombatRating and GetCombatRating(M.DRU_OWL_CR_HASTE) or 0
     local wrath, sfire = CastTime("wrath"), CastTime("starfire")
-    if wrath > 0 then
+    -- A Nature's Grace proc or Bloodlust / Heroism shortens the cast times shown by the client: no numbers then.
+    -- Found by name (the buff IDs of Nature's Grace are not verified).
+    local distort = Find({ M.DRU_OWL_NATURES_GRACE, 2825, 32182 }, sc.p)
+    if distort then
+        lines[#lines + 1] = string.format(L("Haste: %d Wertung (%.1f%%). Zauberzeiten gerade durch %s verfälscht, ohne Proc / Bloodlust prüfen."),
+            haste, haste / M.DRU_OWL_HASTE_PER_PCT, distort.name)
+    elseif wrath > 0 then
         lines[#lines + 1] = string.format(L("Haste: %d Wertung (%.1f%%). %s %.2fs, %s %.2fs."), haste, haste / M.DRU_OWL_HASTE_PER_PCT,
             Name("wrath") or "?", wrath, Name("starfire") or "?", sfire)
         -- Nature's Grace (+20 % haste proc): Wrath reaches the 1.0 s global cooldown floor when its cast time is 1.2 s or less
