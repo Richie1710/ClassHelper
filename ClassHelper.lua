@@ -1,4 +1,4 @@
--- ClassHelper v4.1 (formerly MageHelper): class rotation helper. Mage: Fire, Arcane, Frost; Paladin: Protection, Retribution; Druid: Bear; Spellsteal, T9 swap, Tear Gas helper; themes, flask/potion choice, Ace3 settings; German + English client support
+-- ClassHelper v4.2 (formerly MageHelper): class rotation helper. Mage: Fire, Arcane, Frost; Paladin: Protection, Retribution; Druid: Bear, Owl; Spellsteal, T9 swap, Tear Gas helper; themes, flask/potion choice, Ace3 settings; German + English client support
 -- WotLK 3.3.5 Fire, Arcane and Frost Mage helper. Fire: LB timing, Hot Streak/Pyro chain, Combustion prep, burst queue, Fireball/min, cast-gap warnings, buff checks, T9 Molten Armor prep and boss-mechanic Ice Block skips, 1s cast timing and Ice Block cancel helper, Sindragosa/Putricide/Blood Queen/Lady utility warnings plus raid test/debug report.
 
 local ADDON = "ClassHelper"

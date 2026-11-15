@@ -37,7 +37,6 @@ local DEF = M.DEFAULTS.profile
 -- -----------------------------------------------------------------------------------------------
 -- Constants (everything a threshold; the user-facing ones are settings below)
 -- -----------------------------------------------------------------------------------------------
-M.DRU_LOOKAHEAD = 0.3          -- a spell ready within this many seconds still counts as "next"
 M.DRU_MANGLE_REFRESH = 0.5     -- Mangle debuff left: renew (SimC: <= 0.5 s)
 M.DRU_LACERATE_MAX = 5         -- stacks to keep
 M.DRU_LACERATE_REFRESH = 6.9   -- Lacerate left: renew before it falls off (SimC: <= 6.9 s)
@@ -117,105 +116,17 @@ E["AoE-Modus: %s (%d Gegner greifen dich an)   Zermalmen ab Wut %d   Prankenhieb
 E["Spott-Hinweise: %s   Verteidigung: %s"] = "Taunt hints: %s   Defensives: %s"
 
 -- -----------------------------------------------------------------------------------------------
--- Cooldowns, readiness
+-- Cooldowns, readiness and the aura scan live in DruidCommon.lua (shared with the owl rotation)
 -- -----------------------------------------------------------------------------------------------
-local function Name(key) return SN(ID[key]) end
+local Name, CD, Avail, Ready, Find = M.DruName, M.DruCD, M.DruAvail, M.DruReady, M.DruFind
 
--- Cooldown left (s), the GCD ignored; 999 = unknown / not castable. Right after its own cast a spell
--- is not ready for M.JUST_CAST s (the client briefly reports only the GCD then).
-local function CD(key, now)
-    local name = Name(key)
-    if not name or not M.DruKnows(key) then return 999 end
-    local start, duration, enabled = GetSpellCooldown(name)
-    if not start or enabled == 0 then return 999 end
-    local remain = 0
-    if start > 0 and duration > M.GCD_MAX then remain = math.max(start + duration - now, 0) end
-    local since = now - (M.lastCastAt[name] or -100)
-    if since >= 0 and since < M.JUST_CAST then remain = math.max(remain, M.JUST_CAST - since) end
-    return remain
-end
-M.DruCD = CD
-
-local function Usable(key)
-    if not IsUsableSpell then return true end
-    return IsUsableSpell(Name(key)) and true or false
-end
-
--- In range of the unit (spells without a range or an unknown answer count as in range).
-local function InRange(key, unit)
-    if not unit or not IsSpellInRange then return true end
-    return IsSpellInRange(Name(key), unit) ~= 0
-end
-
--- Cooldown left when the spell is otherwise castable now (known, usable, in range), else nil.
-local function Avail(S, key, unit)
-    local cd = CD(key, S.now)
-    if cd >= 999 or not Usable(key) or not InRange(key, unit) then return nil end
-    return cd
-end
-
-local function Ready(S, key, unit)
-    local cd = Avail(S, key, unit)
-    return cd ~= nil and cd <= M.DRU_LOOKAHEAD
-end
-
--- -----------------------------------------------------------------------------------------------
--- Auras: one scan per update of the target's debuffs and my own buffs, by spell ID and by name
--- -----------------------------------------------------------------------------------------------
+-- Debuffs / buffs read by the bear rotation (IDs of every rank; names come from the IDs)
 M.DRU_DEBUFF = {
     mangle = { 33878, 33986, 33987, 48564, 33876, 33982, 33983, 48565, 48566, 33917, 46856, 46857 }, -- Mangle (Bear/Cat), Trauma
     ff = { 16857, 770 },                                                                              -- Faerie Fire (Feral), Faerie Fire
     lacerate = { 48568, 48567, 33745 },
 }
 M.DRU_BUFF = { berserk = { 50334 }, sinst = { 61336 }, bark = { 22812 }, frenz = { 22842 }, enrage = { 5229 } }
-
-local scan = { at = nil, t = { byId = {}, byName = {} }, p = { byId = {}, byName = {} } }
-local function ScanUnit(unit, func, st, now)
-    wipe(st.byId); wipe(st.byName)
-    for i = 1, 40 do
-        local n, _, _, count, _, _, expires, caster, _, _, spellId = func(unit, i)
-        if not n then break end
-        local e = { name = n, count = count or 0, caster = caster, spellId = spellId,
-            remain = (expires and expires > 0) and math.max(expires - now, 0) or 999 }
-        local old = spellId and st.byId[spellId]
-        if spellId and (not old or (caster == "player" and old.caster ~= "player")) then st.byId[spellId] = e end
-        old = st.byName[n]
-        if not old or (caster == "player" and old.caster ~= "player") then st.byName[n] = e end
-    end
-end
-function M.DruScan(now)
-    now = now or GetTime()
-    if scan.at ~= now then
-        scan.at = now
-        ScanUnit("target", UnitDebuff, scan.t, now)
-        ScanUnit("player", UnitBuff, scan.p, now)
-    end
-    return scan
-end
-function D.UNIT_AURA(unit) if unit == "target" or unit == "player" then scan.at = nil end end
-function D.PLAYER_TARGET_CHANGED() scan.at = nil end
-
-local keyCache = {}
-local function Keys(list)
-    local k = keyCache[list]
-    if not k then
-        k = { names = {} }
-        for _, id in ipairs(list) do local n = SN(id); if n then k.names[#k.names + 1] = n end end
-        keyCache[list] = k
-    end
-    return k
-end
--- Aura entry from the scan by any of the IDs or their names; mine = only my own (caster "player").
-local function Find(list, st, mine)
-    for _, id in ipairs(list) do
-        local e = st.byId[id]
-        if e and (not mine or e.caster == "player") then return e end
-    end
-    for _, n in ipairs(Keys(list).names) do
-        local e = st.byName[n]
-        if e and (not mine or e.caster == "player") then return e end
-    end
-end
 
 -- -----------------------------------------------------------------------------------------------
 -- Combat log tracking: who attacks me, who attacks someone else, incoming damage
@@ -291,11 +202,7 @@ function M.DruIncoming(now)
     return sum / max * 100, any
 end
 
-function D.COMBAT_LOG_EVENT_UNFILTERED(...)
-    if M.activeRota == "bear" then M.DruCombatLog(...) end
-end
-function D.PLAYER_REGEN_ENABLED() M.DruTrackReset() end
-D.PLAYER_DEAD = D.PLAYER_REGEN_ENABLED
+-- (the shared event handlers are in DruidCommon.lua: COMBAT_LOG_EVENT_UNFILTERED calls M.DruCombatLog, PLAYER_REGEN_ENABLED M.DruTrackReset)
 
 -- -----------------------------------------------------------------------------------------------
 -- State
