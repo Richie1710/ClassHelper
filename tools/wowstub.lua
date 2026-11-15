@@ -86,12 +86,26 @@ local SPELLS = {
   [22812]={"Baumrinde","Barkskin"}, [61336]={"\195\156berlebensinstinkte","Survival Instincts"}, [22842]={"Rasende Regeneration","Frenzied Regeneration"},
   [5229]={"Wutanfall","Enrage"}, [8983]={"Hieb","Bash"},
   [48469]={"Mal der Wildnis","Mark of the Wild"}, [48470]={"Gabe der Wildnis","Gift of the Wild"},
+  -- Druid (owl / Balance): every rank shares the name; cast = ms as GetSpellInfo returns them (CAST_MS overrides, haste-adjusted in the client)
+  [24858]={"Mondkingestalt","Moonkin Form"}, [33891]={"Baum des Lebens","Tree of Life"},
+  [48461]={"Zorn","Wrath", cast=1200}, [5176]={"Zorn","Wrath", cast=1200},
+  [48465]={"Sternenfeuer","Starfire", cast=2400}, [2912]={"Sternenfeuer","Starfire", cast=2400},
+  [48463]={"Mondfeuer","Moonfire"}, [8921]={"Mondfeuer","Moonfire"},
+  [48468]={"Insektenschwarm","Insect Swarm"}, [5570]={"Insektenschwarm","Insect Swarm"},
+  [53201]={"Sternenregen","Starfall"}, [48505]={"Sternenregen","Starfall"},
+  [33831]={"Naturgewalt","Force of Nature"}, [61384]={"Taifun","Typhoon"}, [50516]={"Taifun","Typhoon"},
+  [48467]={"Hurrikan","Hurricane"}, [16914]={"Hurrikan","Hurricane"}, [29166]={"Innervieren","Innervate"},
+  [48517]={"Finsternis (Sonne)","Eclipse (Solar)"}, [48518]={"Finsternis (Mond)","Eclipse (Lunar)"},
+  [48516]={"Finsternis","Eclipse"}, [33592]={"Gleichgewicht der Kr\195\164fte","Balance of Power"},
+  [33600]={"Verbessertes Feenfeuer","Improved Faerie Fire"}, [16880]={"Anmut der Natur","Nature's Grace"},
+  [6562]={"Heldenhafte Pr\195\164senz","Heroic Presence"},
 }
 function GetLocale() return LOCALE end
+CAST_MS = {} -- CAST_MS[spellId] = cast time in ms (the client's value includes haste)
 function GetSpellInfo(x)
   if type(x) == "number" then
     local s = SPELLS[x]; if not s then return nil end
-    return (LOCALE == "deDE") and s[1] or s[2], nil, "Interface\\Icons\\spell" .. x, s.cost or 0, false, 0, s.cast or 0
+    return (LOCALE == "deDE") and s[1] or s[2], nil, "Interface\\Icons\\spell" .. x, s.cost or 0, false, 0, CAST_MS[x] or s.cast or 0
   end
   return x, nil, "Interface\\Icons\\byname"
 end
@@ -160,7 +174,7 @@ function debugstack() return "" end
 LOGGEDIN = false
 function IsLoggedIn() return LOGGEDIN end
 function GetRealmName() return "Rising-Gods" end
-function UnitRace() return "Gnom", "Gnome" end
+function UnitRace() return "Gnom", RACE or "Gnome" end
 function UnitFactionGroup() if FACTION == "Horde" then return "Horde", "Horde" end return "Alliance", "Allianz" end
 function GetScreenWidth() return 1920 end
 function GetScreenHeight() return 1080 end
@@ -190,7 +204,7 @@ AURAS = { player = {} }   -- AURAS[unit] = { {name, count, expires, spellId, cas
 function UnitBuff(unit, i)
   local a = AURAS[unit] and AURAS[unit][i]
   if not a then return nil end
-  return a[1], nil, "icon", a[2] or 0, nil, 10, a[3] or (now + 10), a[5] or "player", nil, nil, a[4]
+  return a[1], nil, "icon", a[2] or 0, nil, a[7] or 10, a[3] or (now + 10), a[5] or "player", nil, nil, a[4]
 end
 DEBUFFS = { player = {} } -- same format as AURAS
 function UnitDebuff(unit, i)
@@ -314,6 +328,17 @@ function CanInspect(u) return raidEntry(u) ~= nil end
 function CheckInteractDistance(u) local e = raidEntry(u); return e ~= nil and e.range ~= false end
 function NotifyInspect(u) INSPECTED = raidEntry(u); INSPECT_PENDING = true; INSPECT_COUNT = INSPECT_COUNT + 1 end
 function GetActiveTalentGroup() return 1 end
+-- TALENT_LIST[tab] = { { spellId, rank, maxRank }, ... }: the talents GetTalentInfo walks (the name is the spell's)
+TALENT_LIST = {}
+function GetNumTalents(tab) return TALENT_LIST[tab] and #TALENT_LIST[tab] or 0 end
+function GetTalentInfo(tab, i)
+  local t = TALENT_LIST[tab] and TALENT_LIST[tab][i]
+  if not t then return nil end
+  return GetSpellInfo(t[1]), "icon", 1, 1, t[2], t[3]
+end
+-- RATINGS[index] = combat rating (8 spell hit, 20 spell haste)
+RATINGS = {}
+function GetCombatRating(i) return RATINGS[i] or 0 end
 function GetTalentTabInfo(tab, inspect)
   local t = (inspect and INSPECTED and INSPECTED.talents) or (not inspect and PLAYER_TALENTS) or { 0, 0, 0 }
   return "Tab" .. tab, "icon", t[tab] or 0

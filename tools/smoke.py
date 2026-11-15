@@ -2505,11 +2505,290 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "BEAR_TAUNT OK"
 '''
 
+# Balance druid logged in without a form: mode dispatcher (bear | owl | none), button sets, buff bar form entry,
+# options, slash commands, form and talent changes (also in combat).
+OWL_LOGIN = r'''
+upd()
+check(M.CLASS == "DRUID" and M.activeRota == "none", "balance druid logs in without a form: no bar: " .. tostring(M.activeRota))
+checkNoMage("druid owl")
+check(not ClassHelperFrame.__shown, "no bar in caster form")
+local B = function(k) return FRAMES["ClassHelperBuff_" .. k] end
+check(buffShown("dru_form_owl") and not buffShown("dru_form"), "Balance main tree: the buff bar shows the Moonkin entry, not the bear one")
+check(buffShown("dru_motw") and buffShown("flask") and buffShown("food"), "Mark, flask, food stay")
+check(isRed(B("dru_form_owl")), "no form: Moonkin entry red")
+check(B("dru_form_owl").__attr.macrotext == "/cast !" .. S(24858), "Moonkin macro never cancels the form: " .. tostring(B("dru_form_owl").__attr.macrotext))
+check(FRAMES.ClassHelperBuff_pal_seal == nil and FRAMES.ClassHelperButton_seal == nil and FRAMES.ClassHelperButton_lb == nil, "no paladin or mage frames")
+FRAMES.ClassHelperBuff_dru_form_owl.__scripts.OnEnter(FRAMES.ClassHelperBuff_dru_form_owl)
+local o = opts()
+check(o.args.druid.hidden() == false and o.args.druidOwl.hidden() == false and o.args.druidBear.hidden() == false, "druid option groups shown")
+for _, g in ipairs({ o.args.druid, o.args.druidOwl, o.args.druidBear, o.args.druidBearDef }) do
+  for k, a in pairs(g.args) do
+    if type(a.name) == "function" then check(type(a.name()) == "string", "option name text: " .. k) end
+    if type(a.desc) == "function" then check(type(a.desc()) == "string", "option desc text: " .. k) end
+    if a.values then check(type(a.values()) == "table", "option values: " .. k) end
+  end
+end
+local p = MH.db.profile
+check(p.druRotationMode == "auto" and p.druOwlInnervate == true and p.druOwlInnervateMana == 20 and p.druOwlStarfall == true and p.druOwlFon == true and p.druOwlTyphoon == false, "owl defaults")
+-- Moonkin Form: the owl bar appears
+PLAYER_FORM = 24858; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "owl" and ClassHelperFrame.__shown, "Moonkin Form with Balance talents: owl bar: " .. tostring(M.activeRota))
+for _, k in ipairs({ "o_ff", "o_isw", "o_mf", "o_wrath", "o_sf", "o_starfall", "o_fon", "o_typhoon", "o_hurr", "o_inn" }) do check(shown(k), "owl button shown: " .. k) end
+for _, k in ipairs({ "ff", "mangle", "lacerate", "maul", "swipe", "growl", "croar" }) do check(not shown(k), "bear button hidden: " .. k) end
+check(isGreen(B("dru_form_owl")) and buffShown("dru_form_owl") and not buffShown("dru_form"), "Moonkin Form: entry green, bear entry hidden")
+check(B("flask").flaskKey == "frostwyrm", "Balance flask: Frost Wyrm: " .. tostring(B("flask").flaskKey))
+check(macro("o_wrath") == "#showtooltip " .. S(48461) .. "\n/cast [@target,harm,nodead] " .. S(48461), "Wrath macro: " .. macro("o_wrath"))
+check(macro("o_sf"):find("/cast [@target,harm,nodead] " .. S(48465), 1, true) and macro("o_mf"):find("/cast [@target,harm,nodead] " .. S(48463), 1, true) and macro("o_isw"):find("/cast [@target,harm,nodead] " .. S(48468), 1, true), "Starfire, Moonfire, Insect Swarm macros")
+check(macro("o_ff"):find("/cast [@target,harm,nodead] " .. S(770), 1, true), "Faerie Fire (the caster one, not the Feral one) macro: " .. macro("o_ff"))
+check(macro("o_starfall") == "#showtooltip " .. S(53201) .. "\n/cast " .. S(53201) and macro("o_fon"):find("/cast " .. S(33831), 1, true) and macro("o_typhoon"):find("/cast " .. S(61384), 1, true) and macro("o_hurr"):find("/cast " .. S(48467), 1, true), "Starfall, Force of Nature, Typhoon, Hurricane macros")
+check(macro("o_inn"):find("/cast [@player] " .. S(29166), 1, true), "Innervate on yourself: " .. macro("o_inn"))
+check(FRAMES.ClassHelperButton_ff ~= nil and FRAMES.ClassHelperButton_o_ff ~= FRAMES.ClassHelperButton_ff, "the bear's ff button and the owl's o_ff are two frames")
+-- other forms and trees: no bar
+for _, form in ipairs({ 768, 33891, 9634, 5487 }) do
+  PLAYER_FORM = form; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+  check(M.activeRota == "none" and not ClassHelperFrame.__shown, "form " .. form .. " with Balance talents: no bar: " .. tostring(M.activeRota))
+end
+check(buffShown("dru_form_owl") and not buffShown("dru_form"), "bear form with Balance talents: buff bar still shows the Moonkin entry")
+PLAYER_FORM = 24858; PLAYER_TALENTS = { 8, 55, 16 }; FireEvent("UPDATE_SHAPESHIFT_FORM"); FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "Moonkin Form with Feral talents: auto shows no bar")
+check(buffShown("dru_form") and not buffShown("dru_form_owl"), "Feral main tree: the bear entry in the buff bar")
+Slash("rota eule"); upd()
+check(p.druRotationMode == "owl" and M.activeRota == "owl" and ClassHelperFrame.__shown, "/ch rota eule: owl bar in any Moonkin Form")
+check(buffShown("dru_form_owl") and not buffShown("dru_form"), "fixed owl mode: Moonkin entry")
+Slash("rota baer"); upd()
+check(p.druRotationMode == "bear" and M.activeRota == "none", "fixed bear mode in Moonkin Form: no bar")
+PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "bear" and buffShown("dru_form") and not buffShown("dru_form_owl"), "fixed bear mode, bear form: bear bar and bear entry")
+Slash("rota owl"); upd()
+check(M.activeRota == "none", "fixed owl mode in bear form: no bar")
+Slash("rota auto"); upd()
+check(p.druRotationMode == "auto", "/ch rota auto")
+PLAYER_FORM = 24858; PLAYER_TALENTS = { 20, 20, 20 }; FireEvent("UPDATE_SHAPESHIFT_FORM"); FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none", "no tree with the most points: no bar")
+PLAYER_TALENTS = { 58, 0, 13 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "owl", "respec to Balance: bar")
+-- the form changes in combat: the bar waits for the end of combat (secure buttons), the buff bar entry too
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "owl" and ClassHelperFrame.__shown and M.rotaPending, "bear form taken in combat: owl bar stays, switch pending")
+check(M.druReco == nil and M.KR.info.__text:find(M.L("Nicht in Moonkingestalt - Klick wechselt (bricht sie nie ab)"), 1, true), "outside Moonkin Form no recommendation, the info line says so: " .. tostring(M.KR.info.__text))
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "after combat: bar hidden")
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_FORM = 24858; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "none", "Moonkin Form taken in combat: bar after combat")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "owl" and ClassHelperFrame.__shown, "after combat: owl bar")
+-- the buff bar entry changes in combat only afterwards
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_TALENTS = { 8, 55, 16 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(buffShown("dru_form_owl") and M.druLayoutPending, "respec in combat: the buff bar entry waits")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(buffShown("dru_form") and not buffShown("dru_form_owl") and not M.druLayoutPending, "after combat: the bear entry")
+PLAYER_TALENTS = { 58, 0, 13 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+-- option and slash commands
+o.args.druid.args.druRotationMode.set(nil, "owl"); check(p.druRotationMode == "owl", "option: fixed owl mode")
+o.args.druid.args.druRotationMode.set(nil, "auto")
+check(o.args.druid.args.druRotationMode.values().owl ~= nil and o.args.druid.args.druRotationMode.values().bear ~= nil, "mode select offers bear and owl")
+local before = #OUT
+for _, cmd in ipairs({ "help", "rota", "rota xyz", "eule", "owl", "moonkin", "mondkin", "aoe", "baer", "config" }) do Slash(cmd) end
+check(#OUT > before + 15, "druid slash commands print")
+check(OUT[#OUT - 20] ~= nil, "help output")
+Slash("eule"); local capSeen = false
+for i = #OUT - 6, #OUT do if OUT[i]:find("368", 1, true) then capSeen = true end end -- no talents read yet: 17 - 3 = 14 % = 368 rating
+check(capSeen, "/ch eule shows the hit cap numbers")
+o.args.druidOwl.set({ "druOwlInnervateMana" }, 30)
+check(p.druOwlInnervateMana == 30, "owl option: Innervate mana threshold")
+p.druOwlInnervateMana = 20
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "OWL_LOGIN OK"
+'''
+
+OWLCOMMON = r'''
+ME = { name = "Kahuchan", class = "DRUID" }
+function deb(id, count, remain, caster) return { S(id), count or 0, GetTime() + remain, id, caster } end
+-- own buff on the player: Eclipse (Lunar / Solar) with the remaining time and a 15 s duration
+function ecl(kind, remain)
+  local id = kind == "lunar" and 48518 or 48517
+  AURAS.player = { { S(id), 0, GetTime() + remain, id, "player", nil, 15 } }
+end
+function owlBase()
+  INCOMBAT = false
+  PLAYER_TALENTS = { 58, 0, 13 }; PLAYER_FORM = 24858
+  TALENT_LIST = { [1] = { { 48516, 3, 3 }, { 33592, 2, 2 }, { 33600, 3, 3 } } }
+  FireEvent("PLAYER_TALENT_UPDATE"); FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+  INCOMBAT = true
+  AURAS.player = {}; DEBUFFS = { player = {}, target = {} }
+  COOLDOWNS, RANGE, USABLE, SPELL_RANGE, KNOWN, CURRENT, CASTING = {}, {}, {}, {}, {}, {}, {}
+  COOLDOWN_DURATION = {}
+  for id, d in pairs({ [53201] = 90, [33831] = 180, [61384] = 20, [29166] = 180 }) do COOLDOWN_DURATION[S(id)] = d; COOLDOWNS[S(id)] = d end -- all on cooldown
+  PLAYER_MANA, PLAYER_MANA_MAX, TARGET_HP, NOTARGET, MOVING, RACE = 30000, 30000, 100, nil, false, nil
+  TARGETNAME, TARGETGUID = "Training Dummy", nil
+  RATINGS = { [8] = 328, [20] = 691 }
+  CAST_MS = { [48461] = 1168, [48465] = 2336 }
+  RAID = { ME }
+  local p = MH.db.profile
+  p.druOwlInnervate, p.druOwlInnervateMana, p.druOwlStarfall, p.druOwlFon, p.druOwlTyphoon = true, 20, true, true, false
+  for k in pairs(M.lastCastAt) do M.lastCastAt[k] = nil end
+  M.druOwl = {}
+end
+function reco() upd(2); OUT[#OUT + 1] = "OWLNOTE " .. tostring(M.druReco) .. " " .. tostring(M.druNote); return M.druReco, M.druNote end
+function st(k) return M.buttons[k] and M.buttons[k].state end
+function nt(fmt, id) return string.format(M.L(fmt), S(id)) end
+-- Faerie Fire and both own DoTs on the target
+function ffOnly() DEBUFFS.target = { deb(770, 0, 20) } end
+function allDots(isw, mf) DEBUFFS.target = { deb(770, 0, 20), deb(48468, 0, isw or 10), deb(48463, 0, mf or 10) } end
+'''
+
+OWL_ROTA = r'''
+upd()
+local p = MH.db.profile
+owlBase(); INCOMBAT = false
+check(M.activeRota == "owl", "owl bar for the rotation tests")
+-- 2. Faerie Fire (talent), also as the pull; the Feral one counts as the debuff
+DEBUFFS.target = {}
+local k, n = reco(); check(k == "o_ff" and st("o_ff") == "glow" and n == nt("Debuff fehlt: %s", 770), "pull: Faerie Fire: " .. tostring(k) .. " " .. tostring(n))
+DEBUFFS.target = { deb(16857, 0, 20) }
+k = reco(); check(k == "o_isw", "Faerie Fire (Feral) counts as the debuff, then Insect Swarm: " .. tostring(k))
+TALENT_LIST[1] = { { 48516, 3, 3 }, { 33592, 2, 2 } }; FireEvent("PLAYER_TALENT_UPDATE"); DEBUFFS.target = {}
+k = reco(); check(k == "o_isw", "without Improved Faerie Fire: no Faerie Fire advice: " .. tostring(k))
+TALENT_LIST[1] = { { 48516, 3, 3 }, { 33592, 2, 2 }, { 33600, 3, 3 } }; FireEvent("PLAYER_TALENT_UPDATE")
+-- 7. DoTs without an Eclipse: Insect Swarm first, then Moonfire, only my own
+ffOnly(); k, n = reco(); check(k == "o_isw" and n == nt("DoT fehlt: %s", 48468), "no DoTs: Insect Swarm first: " .. tostring(k) .. " " .. tostring(n))
+DEBUFFS.target = { deb(770, 0, 20), deb(48468, 0, 10) }; k = reco(); check(k == "o_mf", "Insect Swarm up: Moonfire: " .. tostring(k))
+DEBUFFS.target = { deb(770, 0, 20), deb(48468, 0, 10, "raid2"), deb(48463, 0, 10, "raid2") }; k = reco(); check(k == "o_isw", "another druid's DoTs are not mine: " .. tostring(k))
+allDots(1, 1); k, n = reco(); check(k == "o_wrath", "both DoTs up with 1 s left: never clipped, no refresh: " .. tostring(k))
+allDots(); k, n = reco(); check(k == "o_wrath" and n == nt("Finsternis auslösen: %s", 48461), "both DoTs up, Lunar Eclipse can trigger: Wrath: " .. tostring(k) .. " " .. tostring(n))
+-- 8. Wrath until Lunar triggers (30 s from its start; 15 s after a Solar start)
+M.druOwl = { lunarStart = GetTime() - 10 }; k, n = reco(); check(k == "o_sf" and n == nt("Füllzauber: %s", 48465), "Lunar on its internal cooldown: Starfire filler: " .. tostring(k) .. " " .. tostring(n))
+M.druOwl = { lunarStart = GetTime() - 27 }; k = reco(); check(k == "o_sf", "Lunar ready in ~3 s: still Starfire: " .. tostring(k))
+M.druOwl = { lunarStart = GetTime() - 29.5 }; k = reco(); check(k == "o_wrath", "Lunar ready within 1.5 s: Wrath: " .. tostring(k))
+M.druOwl = { solarStart = GetTime() - 5 }; k = reco(); check(k == "o_sf", "5 s after a Solar start Lunar is locked: Starfire: " .. tostring(k))
+M.druOwl = { solarStart = GetTime() - 14 }; k = reco(); check(k == "o_wrath", "14 s after a Solar start Lunar may trigger: Wrath: " .. tostring(k))
+M.druOwl = {}
+TALENT_LIST[1] = { { 33592, 2, 2 }, { 33600, 3, 3 } }; FireEvent("PLAYER_TALENT_UPDATE")
+k = reco(); check(k == "o_sf", "without the Eclipse talent: Starfire only: " .. tostring(k))
+TALENT_LIST[1] = { { 48516, 3, 3 }, { 33592, 2, 2 }, { 33600, 3, 3 } }; FireEvent("PLAYER_TALENT_UPDATE")
+-- in Eclipse: Lunar -> Starfire, Solar -> Wrath while its remaining time exceeds the cast time
+M.druOwl = {}; ecl("lunar", 12); k, n = reco(); check(k == "o_sf" and n:find(S(48465), 1, true), "Lunar Eclipse: Starfire: " .. tostring(k) .. " " .. tostring(n))
+check(M.druOwl.lunarStart ~= nil and M.druOwl.kind == "lunar", "the Eclipse start is remembered")
+ecl("lunar", 2.0); k, n = reco(); check(k == "o_sf" and n == nt("Füllzauber: %s", 48465), "Lunar with less than the Starfire cast time left: filler: " .. tostring(k) .. " " .. tostring(n))
+M.druOwl = {}; ecl("solar", 12); k, n = reco(); check(k == "o_wrath" and n:find(S(48461), 1, true) and n ~= nt("Finsternis auslösen: %s", 48461), "Solar Eclipse: Wrath: " .. tostring(k) .. " " .. tostring(n))
+M.druOwl = {}; ecl("solar", 3.0); k, n = reco(); check(k == "o_wrath" and n ~= nt("Finsternis auslösen: %s", 48461), "Solar with 2.7 s left (> cast time): Wrath: " .. tostring(k))
+-- Starfall: on cooldown, not in an Eclipse (the DoTs are missing here: Starfall still first)
+INCOMBAT = true; M.druOwl = {}; AURAS.player = {}; ffOnly(); COOLDOWNS[S(53201)] = nil
+k, n = reco(); check(k == "o_starfall" and n == nt("Cooldown bereit: %s", 53201), "Starfall ready, no Eclipse: " .. tostring(k) .. " " .. tostring(n))
+ecl("solar", 7); k = reco(); check(k ~= "o_starfall", "Eclipse running: no Starfall: " .. tostring(k)); AURAS.player = {}; M.druOwl = {}
+p.druOwlStarfall = false; k = reco(); check(k == "o_isw", "Starfall switched off: " .. tostring(k)); p.druOwlStarfall = true
+for _, id in ipairs({ 53201, 53200, 53199, 48505 }) do KNOWN[id] = false end
+k = reco(); check(k == "o_isw", "Starfall not known (no talent): skipped: " .. tostring(k)); KNOWN = {}
+INCOMBAT = false; k = reco(); check(k == "o_isw", "out of combat: no Starfall hint: " .. tostring(k)); INCOMBAT = true
+COOLDOWNS[S(53201)] = 30; k = reco(); check(k == "o_isw", "Starfall on cooldown: " .. tostring(k))
+-- Force of Nature: from 5 s of combat
+COOLDOWNS[S(33831)] = nil; M.druOwl = { combatStart = GetTime() - 1 }
+k = reco(); check(k == "o_isw", "Force of Nature before 5 s of combat: not yet: " .. tostring(k))
+M.druOwl = { combatStart = GetTime() - 6 }
+k, n = reco(); check(k == "o_fon" and n == nt("Cooldown bereit: %s", 33831), "Force of Nature after 5 s: " .. tostring(k) .. " " .. tostring(n))
+p.druOwlFon = false; k = reco(); check(k == "o_isw", "Force of Nature switched off: " .. tostring(k)); p.druOwlFon = true
+COOLDOWNS[S(33831)] = 100
+-- 4. Innervate at low mana (above Force of Nature and Starfall)
+COOLDOWNS[S(29166)] = nil; COOLDOWNS[S(33831)] = nil; COOLDOWNS[S(53201)] = nil; M.druOwl = { combatStart = GetTime() - 6 }
+PLAYER_MANA = 5000; k, n = reco(); check(k == "o_inn" and n:find("17", 1, true), "mana 17 %: Innervate first: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_MANA = 6300; k = reco(); check(k == "o_fon", "mana 21 % (> 20): no Innervate, Force of Nature: " .. tostring(k))
+p.druOwlInnervateMana = 30; PLAYER_MANA = 8000; k = reco(); check(k == "o_inn", "threshold 30 %, mana 27 %: Innervate: " .. tostring(k)); p.druOwlInnervateMana = 20
+PLAYER_MANA = 5000; p.druOwlInnervate = false; k = reco(); check(k == "o_fon", "Innervate hint switched off: " .. tostring(k)); p.druOwlInnervate = true
+AURAS.player = { { S(29166), 0, GetTime() + 8, 29166 } }; k = reco(); check(k == "o_fon", "Innervate already running: " .. tostring(k)); AURAS.player = {}
+INCOMBAT = false; k = reco(); check(k ~= "o_inn", "out of combat: no Innervate hint: " .. tostring(k)); INCOMBAT = true
+PLAYER_MANA = 30000; COOLDOWNS[S(29166)] = 100; COOLDOWNS[S(33831)] = 100; COOLDOWNS[S(53201)] = 100
+-- 3. while moving: instants first, Typhoon only by option
+MOVING = true; ffOnly(); k, n = reco(); check(k == "o_mf" and n == nt("Beim Laufen: %s", 48463), "moving, no Moonfire: Moonfire: " .. tostring(k) .. " " .. tostring(n))
+DEBUFFS.target = { deb(770, 0, 20), deb(48463, 0, 10) }; k = reco(); check(k == "o_isw", "moving, Moonfire up: Insect Swarm: " .. tostring(k))
+DEBUFFS.target = {}; k = reco(); check(k == "o_ff", "moving, no Faerie Fire: Faerie Fire still first: " .. tostring(k))
+allDots(); COOLDOWNS[S(61384)] = nil
+k = reco(); check(k ~= "o_typhoon", "Typhoon off by default: " .. tostring(k))
+p.druOwlTyphoon = true; k = reco(); check(k == "o_typhoon", "moving, DoTs up, Typhoon option on: " .. tostring(k)); p.druOwlTyphoon = false
+MOVING = false; k = reco(); check(k ~= "o_typhoon", "standing: no Typhoon: " .. tostring(k)); COOLDOWNS[S(61384)] = 10
+-- 7. Eclipse edges
+M.druOwl = {}; DEBUFFS.target = { deb(770, 0, 20), deb(48463, 0, 20) }; ecl("solar", 13)
+k, n = reco(); check(k == "o_isw" and n == nt("Finsternis-Start: %s fehlt", 48468), "Solar just started, Insect Swarm missing: " .. tostring(k) .. " " .. tostring(n))
+DEBUFFS.target = { deb(770, 0, 20), deb(48468, 0, 2), deb(48463, 0, 20) }; k = reco(); check(k == "o_isw", "Solar just started, Insect Swarm has 2 s left: renewed: " .. tostring(k))
+DEBUFFS.target = { deb(770, 0, 20), deb(48468, 0, 6), deb(48463, 0, 20) }; k = reco(); check(k == "o_wrath", "Solar just started, Insect Swarm has 6 s: no refresh, Wrath: " .. tostring(k))
+M.druOwl = {}; DEBUFFS.target = { deb(770, 0, 20), deb(48468, 0, 20) }; ecl("lunar", 13)
+k, n = reco(); check(k == "o_mf" and n == nt("Finsternis-Start: %s fehlt", 48463), "Lunar just started, Moonfire missing: " .. tostring(k) .. " " .. tostring(n))
+DEBUFFS.target = { deb(770, 0, 20), deb(48463, 0, 20) }; k = reco(); check(k == "o_sf", "Lunar just started, only Insect Swarm missing: Starfire (no Insect Swarm in Lunar): " .. tostring(k))
+M.druOwl = {}; DEBUFFS.target = { deb(770, 0, 20) }; ecl("solar", 7)
+k = reco(); check(k == "o_wrath", "Solar running for 8 s, DoTs missing: no DoT in the Eclipse: " .. tostring(k))
+-- Eclipse ends without DoTs: Insect Swarm if Lunar ended, Moonfire if Solar ended
+M.druOwl = {}; ecl("lunar", 12); reco(); AURAS.player = {}; DEBUFFS.target = { deb(770, 0, 20) }
+k = reco(); check(M.druOwl.endedKind == "lunar" and k == "o_isw", "Lunar ended, no DoTs: Insect Swarm: " .. tostring(k) .. " " .. tostring(M.druOwl.endedKind))
+M.druOwl = {}; ecl("solar", 12); reco(); AURAS.player = {}; DEBUFFS.target = { deb(770, 0, 20) }
+k = reco(); check(M.druOwl.endedKind == "solar" and k == "o_mf", "Solar ended, no DoTs: Moonfire: " .. tostring(k) .. " " .. tostring(M.druOwl.endedKind))
+Tick(6); DEBUFFS.target = { deb(770, 0, 20) }; k = reco(); check(k == "o_isw", "the edge rule ends after 5 s: Insect Swarm first again: " .. tostring(k))
+-- readiness: usable, range, unknown, no target
+M.druOwl = { lunarStart = GetTime() - 10 }; allDots(); USABLE[S(48465)] = false
+k = reco(); check(k == "o_wrath", "Starfire not usable (mana): Wrath: " .. tostring(k)); USABLE = {}
+KNOWN[2912], KNOWN[48465] = nil, false; for _, id in ipairs({ 48464, 26986, 25298, 9876, 9875, 8951, 8950, 8949, 2912 }) do KNOWN[id] = false end
+k = reco(); check(k == "o_wrath", "Starfire not known: Wrath: " .. tostring(k)); KNOWN = {}
+RANGE.target = 0; k = reco(); check(k == nil, "target out of range: nothing: " .. tostring(k)); RANGE = {}
+NOTARGET = true; k = reco(); check(k == nil, "no target: nothing: " .. tostring(k)); NOTARGET = nil
+-- a spell just cast is recommended again at once (casts have no cooldown)
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(48465)); k = reco(); check(k == "o_sf", "Starfire just cast: recommended again: " .. tostring(k))
+-- info line and debug line
+ecl("lunar", 10); k = reco()
+local info = M.KR.info.__text
+check(info:find(M.L("Mana"), 1, true) and info:find("100%", 1, true) and info:find(S(48518), 1, true), "info line: mana and Eclipse: " .. tostring(info))
+AURAS.player = {}; M.druOwl = {}; k = reco(); info = M.KR.info.__text
+check(info:find(S(48518), 1, true) and info:find(M.L("%s bereit"):gsub("%%s", ""), 1, true), "info line: Lunar ready: " .. tostring(info))
+MH.db.profile.debugMode = true; upd(2); check(M.KR.debugInfo.__text:find("DBG owl", 1, true), "debug line"); MH.db.profile.debugMode = false; upd(2)
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "OWL_ROTA OK"
+'''
+
+# Hit cap and haste hints (display only).
+OWL_STATS = r'''
+upd()
+owlBase()
+-- the aura scan is cached per timestamp (UNIT_AURA clears it in the game): let time pass between the changes
+local function stat() Tick(0.1); return M.DruOwlStatLines() end
+RATINGS = { [8] = 328, [20] = 691 }
+DEBUFFS.target = {}
+local lines = stat()
+check(lines[1]:find("263", 1, true) and lines[1]:find("341", 1, true) and lines[1]:find("328", 1, true), "hit line: 328 rating, caps 263 (with debuff) and 341 (without): " .. tostring(lines[1]))
+check(lines[2] == string.format(M.L("Feenfeuer-Debuff am Ziel fehlt: Cap nicht prüfbar, ohne Debuff fehlen %d Wertung."), 13), "no debuff on the target: never 'reached', 13 missing: " .. tostring(lines[2]))
+DEBUFFS.target = { deb(770, 0, 20) }; lines = stat()
+check(lines[2] == string.format(M.L("Cap erreicht (%d über dem Cap, Debuff am Ziel)."), 65), "debuff on the target: cap reached, 65 above: " .. tostring(lines[2]))
+DEBUFFS.target = { deb(16857, 0, 20) }; lines = stat()
+check(lines[2] == string.format(M.L("Cap erreicht (%d über dem Cap, Debuff am Ziel)."), 65), "the Feral Faerie Fire counts too")
+RATINGS[8] = 250; lines = stat()
+check(lines[2] == string.format(M.L("Cap nicht erreicht: es fehlen %d Wertung (Debuff am Ziel)."), 13), "250 rating with the debuff: 13 missing: " .. tostring(lines[2]))
+RATINGS[8] = 345; DEBUFFS.target = {}; lines = stat()
+check(lines[2] == M.L("Feenfeuer-Debuff am Ziel fehlt: Cap nicht prüfbar (ohne Debuff wäre er erreicht)."), "345 without the debuff: not confirmed: " .. tostring(lines[2]))
+NOTARGET = true; lines = stat()
+check(lines[2] == string.format(M.L("Kein Ziel: Cap gilt mit dem Feenfeuer-Debuff am Ziel (%d Wertung)."), 263), "no target: " .. tostring(lines[2])); NOTARGET = nil
+RATINGS[8] = 328; RACE = "Draenei"; lines = stat()
+check(lines[1]:find("237", 1, true) and lines[1]:find("315", 1, true), "Draenei in the group: 237 / 315: " .. tostring(lines[1])); RACE = nil
+AURAS.player = { { S(6562), 0, GetTime() + 3000, 6562, "raid3" } }; lines = stat()
+check(lines[1]:find("237", 1, true), "Heroic Presence buff: 237: " .. tostring(lines[1])); AURAS.player = {}
+TALENT_LIST[1] = { { 48516, 3, 3 } }; FireEvent("PLAYER_TALENT_UPDATE"); lines = stat()
+check(lines[1]:find("368", 1, true) and lines[1]:find("446", 1, true), "without Balance of Power: caps 368 / 446: " .. tostring(lines[1]))
+TALENT_LIST[1] = { { 48516, 3, 3 }, { 33592, 2, 2 }, { 33600, 3, 3 } }; FireEvent("PLAYER_TALENT_UPDATE")
+-- haste: Wrath 1.17 s is under the 1.2 s that Nature's Grace brings to the 1.0 s floor
+lines = stat()
+check(lines[3]:find("691", 1, true) and lines[3]:find("1.17", 1, true) and lines[3]:find("2.34", 1, true), "haste line: " .. tostring(lines[3]))
+check(lines[4] == string.format(M.L("%s: %s erreicht den Boden von %.1fs, mehr Haste bringt dem Zauber nichts (Starfire profitiert weiter)."), S(16880), S(48461), 1.0), "Nature's Grace floor reached: " .. tostring(lines[4]))
+CAST_MS[48461] = 1500; lines = stat()
+check(lines[4] == string.format(M.L("%s: bis %s auf %.1fs fehlen noch %d Wertung."), S(16880), S(48461), 1.0, 993), "Wrath 1.5 s: 993 haste rating missing: " .. tostring(lines[4]))
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "OWL_STATS OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
     ("PALADIN", "{ 5, 11, 55 }", (("retlogin", RETLOGIN), ("ret_rota", RET_ROTA))),
     ("DRUID", "{ 8, 55, 16 }", (("druid_login", DRUID_LOGIN), ("bear_rota", BEARCOMMON + BEAR_ROTA), ("bear_def", BEARCOMMON + BEAR_DEF), ("bear_taunt", BEARCOMMON + BEAR_TAUNT))),
+    ("DRUID", "{ 58, 0, 13 }", (("owl_login", OWL_LOGIN), ("owl_rota", OWLCOMMON + OWL_ROTA), ("owl_stats", OWLCOMMON + OWL_STATS))),
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
 )
 
@@ -2518,7 +2797,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "OTHERCLASS", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OTHERCLASS", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 
