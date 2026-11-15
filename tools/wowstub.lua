@@ -74,6 +74,18 @@ local SPELLS = {
   [72451]={"Mutierte Seuche","Mutated Plague"}, [70127]={"Mystischer Puffer","Mystic Buffet"}, [72528]={"Mystischer Puffer","Mystic Buffet"},
   [66331]={"Pf\195\164hlen","Impale"}, [67477]={"Pf\195\164hlen","Impale"}, [69409]={"Seelenernter","Soul Reaper"},
   [72737]={"Raserei","Frenzy"}, [69166]={"Eingeatmete Seuche","Inhaled Blight"}, [66330]={"Wankendes Stampfen","Staggering Stomp"},
+  -- Druid (bear): every rank shares the name, like the client
+  [768]={"Katzengestalt","Cat Form"},
+  [48564]={"Zerfleischen (B\195\164r)","Mangle (Bear)"}, [33987]={"Zerfleischen (B\195\164r)","Mangle (Bear)"}, [33986]={"Zerfleischen (B\195\164r)","Mangle (Bear)"}, [33878]={"Zerfleischen (B\195\164r)","Mangle (Bear)"},
+  [33876]={"Zerfleischen (Katze)","Mangle (Cat)"}, [33917]={"Zerfleischen","Mangle"}, [46857]={"Trauma","Trauma"}, [46856]={"Trauma","Trauma"},
+  [48568]={"Aufschlitzen","Lacerate"}, [48567]={"Aufschlitzen","Lacerate"}, [33745]={"Aufschlitzen","Lacerate"},
+  [48480]={"Zermalmen","Maul"}, [48479]={"Zermalmen","Maul"}, [26996]={"Zermalmen","Maul"},
+  [48562]={"Prankenhieb (B\195\164r)","Swipe (Bear)"}, [48561]={"Prankenhieb (B\195\164r)","Swipe (Bear)"}, [26997]={"Prankenhieb (B\195\164r)","Swipe (Bear)"},
+  [16857]={"Feenfeuer (Wildes)","Faerie Fire (Feral)"}, [770]={"Feenfeuer","Faerie Fire"},
+  [6795]={"Knurren","Growl"}, [5209]={"Herausforderndes Gebr\195\188ll","Challenging Roar"}, [50334]={"Berserker","Berserk"},
+  [22812]={"Baumrinde","Barkskin"}, [61336]={"\195\156berlebensinstinkte","Survival Instincts"}, [22842]={"Rasende Regeneration","Frenzied Regeneration"},
+  [5229]={"Wutanfall","Enrage"}, [8983]={"Hieb","Bash"},
+  [48469]={"Mal der Wildnis","Mark of the Wild"}, [48470]={"Gabe der Wildnis","Gift of the Wild"},
 }
 function GetLocale() return LOCALE end
 function GetSpellInfo(x)
@@ -205,6 +217,9 @@ function IsSpellInRange(spell, unit)
   if SPELL_RANGE[spell] ~= nil then return SPELL_RANGE[spell] end
   return RANGE[unit] or 1
 end
+-- CURRENT[spell name] = true: the on-next-swing spell is queued (Maul)
+CURRENT = {}
+function IsCurrentSpell(name) return CURRENT[name] == true end
 function IsUsableSpell(spell) if USABLE[spell] == false then return nil, 1 end return 1, nil end
 -- creature type of the target, localized like the client: TARGET_TYPE = { "Untoter", "Undead" } (default Humanoid)
 TARGET_TYPE = nil
@@ -364,7 +379,8 @@ local function newObj(kind, name)
   return setmetatable(o, { __index = function(t, k)
     local f = rawget(_G, "FRAME_" .. k)
     if f then return f end
-    if type(k) == "string" and k:match("^%u") then return function() end end
+    -- methods are CamelCase; an ALL-CAPS key is an event name (a module event handler lookup must stay nil)
+    if type(k) == "string" and k:match("^%u") and k:match("%l") then return function() end end
     return nil
   end })
 end

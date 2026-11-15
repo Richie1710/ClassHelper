@@ -1500,6 +1500,8 @@ check(M.CLASS == "PALADIN" and M.activeRota == "prot", "Prot paladin at login: "
 checkNoMage("paladin")
 local o = opts()
 check(o.args.paladin.hidden() == false, "paladin option group shown")
+check(o.args.druid.hidden() == true and o.args.druidBear.hidden() == true and o.args.druidBearDef.hidden() == true, "druid option groups hidden for a paladin")
+check(FRAMES.ClassHelperButton_mangle == nil and FRAMES.ClassHelperBuff_dru_motw == nil, "no druid frames for a paladin")
 check(o.args.paladin.args.palUsePallyPower.disabled() == true, "PallyPower option greyed without PallyPower")
 check(MH.db.profile.palUsePallyPower == true and MH.db.profile.palJudgement == "wisdom", "paladin defaults")
 check(ClassHelperFrame.__shown, "rotation bar shown")
@@ -1878,6 +1880,8 @@ checkNoMage("warrior")
 check(not ClassHelperFrame.__shown, "no rotation bar")
 local o = opts()
 check(o.args.paladin.hidden() == true, "paladin options hidden")
+check(o.args.druid.hidden() == true and o.args.druidBear.hidden() == true and o.args.druidBearDef.hidden() == true, "druid options hidden")
+check(FRAMES.ClassHelperButton_mangle == nil and FRAMES.ClassHelperBuff_dru_motw == nil, "no druid frames")
 check(FRAMES.ClassHelperBuffBar.__shown and buffShown("flask") and buffShown("food"), "buff bar with flask and food")
 check(FRAMES.ClassHelperBuff_pal_seal == nil and FRAMES.ClassHelperButton_seal == nil, "no paladin frames")
 for _, cmd in ipairs({ "help", "", "rota", "report", "debug on", "debug off", "flask", "analyse start", "analyse stop", "show", "hide", "config" }) do Slash(cmd) end
@@ -2190,10 +2194,322 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "DEFENSIVE OK"
 '''
 
+# ---------------------------------------------------------------------------------------------
+# Druid (bear): own Lua state per language, class and talents fixed at login (Feral Combat most points).
+# ---------------------------------------------------------------------------------------------
+BEAR_SET = '{ "croar", "growl", "sinst", "bark", "frenz", "enrage", "ff", "mangle", "lacerate", "berserk", "maul", "swipe", "bash" }'
+
+# Login without a form (no bar), shapeshifting, mode setting, talents, combat switch, buttons, buff bar,
+# options, slash commands.
+DRUID_LOGIN = r'''
+upd()
+check(M.CLASS == "DRUID" and M.classMod ~= nil and M.activeRota == "none", "druid logs in without a form: no bar: " .. tostring(M.activeRota))
+checkNoMage("druid")
+check(not ClassHelperFrame.__shown, "no bar in caster form")
+check(buffShown("flask") and buffShown("food") and buffShown("dru_motw") and buffShown("dru_form"), "druid buff bar: Mark, form, flask, food")
+check(FRAMES.ClassHelperBuff_pal_seal == nil and FRAMES.ClassHelperButton_seal == nil, "no paladin frames")
+local o = opts()
+check(o.args.druid.hidden() == false and o.args.druidBear.hidden() == false and o.args.druidBearDef.hidden() == false, "druid option groups shown")
+check(o.args.paladin.hidden() == true and o.args.paladinProtTaunt.hidden() == true, "paladin option groups hidden")
+for _, g in ipairs({ o.args.druid, o.args.druidBear, o.args.druidBearDef }) do
+  for k, a in pairs(g.args) do
+    if type(a.name) == "function" then check(type(a.name()) == "string", "option name text: " .. k) end
+    if type(a.desc) == "function" then check(type(a.desc()) == "string", "option desc text: " .. k) end
+    if a.values then check(type(a.values()) == "table", "option values: " .. k) end
+  end
+end
+local p = MH.db.profile
+check(p.druRotationMode == "auto" and p.druAoeMode == "auto" and p.druAoeCount == 3 and p.druMaulRage == 40 and p.druSwipeRage == 30, "druid defaults")
+check(p.druBerserk == true and p.druEnrage == true and p.druBash == false and p.druDef == true and p.druTaunt == true, "druid default toggles")
+local B = function(k) return FRAMES["ClassHelperBuff_" .. k] end
+check(isRed(B("dru_motw")) and isRed(B("dru_form")), "nothing up: Mark and form red")
+check(B("dru_motw").__attr.macrotext == "/cast [@player,nogroup] " .. S(48469) .. "; [@player] " .. S(48470), "Mark macro: alone Mark, in a group Gift: " .. tostring(B("dru_motw").__attr.macrotext))
+check(B("dru_form").__attr.macrotext == "/cast !" .. S(9634), "form macro never cancels the form: " .. tostring(B("dru_form").__attr.macrotext))
+AURAS.player = { { S(48469), 0, GetTime() + 3000, 48469 } }; upd()
+check(isGreen(B("dru_motw")), "Mark of the Wild up: green")
+AURAS.player = { { S(48470), 0, GetTime() + 3000, 48470 } }; upd()
+check(isGreen(B("dru_motw")), "Gift of the Wild counts too")
+AURAS.player = {}
+FRAMES.ClassHelperBuff_dru_motw.__scripts.OnEnter(FRAMES.ClassHelperBuff_dru_motw)
+FRAMES.ClassHelperBuff_dru_form.__scripts.OnEnter(FRAMES.ClassHelperBuff_dru_form)
+
+-- cat form: still no bar; bear form: the bar appears (Feral Combat has most points)
+PLAYER_FORM = 768; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "cat form: no bar")
+PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "bear" and ClassHelperFrame.__shown, "Dire Bear Form: bear bar: " .. tostring(M.activeRota))
+for _, k in ipairs(''' + BEAR_SET + r''') do check(shown(k), "bear button shown: " .. k) end
+check(isGreen(B("dru_form")), "bear form: form entry green")
+check(B("flask").flaskKey == "stoneblood", "bear flask: Stoneblood")
+-- fixed macros, names from GetSpellInfo
+check(macro("mangle") == "#showtooltip " .. S(48564) .. "\n/cast " .. S(48564), "Mangle macro: " .. macro("mangle"))
+check(macro("growl"):find("/cast [@target,harm,nodead] " .. S(6795), 1, true), "Growl on the target: " .. macro("growl"))
+check(macro("croar"):find("/cast " .. S(5209), 1, true) and macro("lacerate"):find("/cast " .. S(48568), 1, true) and macro("swipe"):find("/cast " .. S(48562), 1, true), "Roar, Lacerate, Swipe macros")
+check(macro("maul"):find("/cast " .. S(48480), 1, true) and macro("berserk"):find("/cast " .. S(50334), 1, true) and macro("bark"):find("/cast " .. S(22812), 1, true), "Maul, Berserk, Barkskin macros")
+check(not macro("mangle"):find("/use 10", 1, true), "no mage gloves line in druid macros")
+check(not shown("seal") and FRAMES.ClassHelperButton_lb == nil, "no paladin or mage buttons")
+-- Bear Form (not Dire) counts too
+PLAYER_FORM = 5487; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd(); check(M.activeRota == "bear", "Bear Form: bar stays")
+PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+-- back out of the form: bar hidden again (also through the options and /ch rota)
+PLAYER_FORM = nil; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "no form: bar hidden")
+-- other talent trees: auto shows nothing, the fixed mode still does
+PLAYER_FORM = 9634; PLAYER_TALENTS = { 55, 8, 16 }; FireEvent("UPDATE_SHAPESHIFT_FORM"); FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "bear form with Balance talents: auto mode shows no bar")
+Slash("rota baer"); upd()
+check(p.druRotationMode == "bear" and M.activeRota == "bear" and ClassHelperFrame.__shown, "/ch rota baer: bar in any bear form")
+Slash("rota auto"); upd()
+check(p.druRotationMode == "auto" and M.activeRota == "none", "/ch rota auto: back to talents")
+PLAYER_TALENTS = { 8, 55, 16 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "bear", "respec to Feral Combat: bar")
+PLAYER_TALENTS = { 20, 20, 20 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none", "no tree with the most points: no bar")
+PLAYER_TALENTS = { 8, 55, 16 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+-- form change in combat: the bar waits for the end of combat (secure buttons)
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_FORM = nil; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "bear" and ClassHelperFrame.__shown and M.rotaPending, "form lost in combat: switch pending")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "after combat: bar hidden")
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "none", "bear form taken in combat: bar after combat")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "bear" and ClassHelperFrame.__shown, "after combat: bear bar")
+-- option and slash commands
+o.args.druid.args.druRotationMode.set(nil, "bear"); check(p.druRotationMode == "bear", "option: fixed bear mode")
+o.args.druid.args.druRotationMode.set(nil, "auto")
+local before = #OUT
+for _, cmd in ipairs({ "help", "rota", "rota xyz", "aoe", "aoe an", "aoe aus", "aoe auto", "aoe xyz", "spott", "spott aus", "taunt on", "zermalmen", "zermalmen 50", "maul 45", "baer", "bear", "druide", "config" }) do Slash(cmd) end
+check(#OUT > before + 10, "druid slash commands print")
+check(p.druMaulRage == 45 and p.druTaunt == true and p.druAoeMode == "auto", "slash commands changed the settings")
+Slash("zermalmen 5"); check(p.druMaulRage == 20, "Maul rage is clamped")
+Slash("zermalmen 100000"); check(p.druMaulRage == 100, "Maul rage is clamped (top)")
+Slash("maul 40")
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "DRUID_LOGIN OK"
+'''
+
+BEARCOMMON = r'''
+ME = { name = "Kahuchan", class = "DRUID" }
+TANKY = { name = "Tanky", class = "WARRIOR" }
+-- debuff entry on the target: { name, stacks, expires, spellId, caster }
+function deb(id, count, remain, caster) return { S(id), count or 0, GetTime() + remain, id, caster } end
+function bearBase()
+  INCOMBAT = false
+  PLAYER_TALENTS = { 8, 55, 16 }; PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+  INCOMBAT = true
+  AURAS.player = {}; DEBUFFS = { player = {}, target = {} }; THREAT = {}
+  COOLDOWNS, RANGE, USABLE, SPELL_RANGE, KNOWN, CURRENT, CASTING = {}, {}, {}, {}, {}, {}, {}
+  COOLDOWN_DURATION = {}
+  for id, d in pairs({ [48564] = 6, [16857] = 6, [6795] = 8, [5209] = 180, [50334] = 180, [22812] = 60, [61336] = 180, [22842] = 180, [5229] = 60, [8983] = 30 }) do COOLDOWN_DURATION[S(id)] = d end
+  PLAYER_MANA, PLAYER_HP, TARGET_HP, NOTARGET = 20, nil, 100, nil
+  TARGETNAME, TARGETGUID, TARGETTARGET = "Training Dummy", nil, ME
+  RAID = { ME, TANKY }
+  local p = MH.db.profile
+  p.druAoeMode, p.druAoeCount, p.druMaulRage, p.druSwipeRage, p.druBerserk, p.druEnrage, p.druBash = "auto", 3, 40, 30, true, true, false
+  p.druDef, p.druDefSIPct, p.druDefFRPct, p.druDefFRRage, p.druDefBarkPct, p.druTaunt, p.druRoarCount = true, 35, 45, 30, 70, true, 2
+  for k in pairs(M.lastCastAt) do M.lastCastAt[k] = nil end
+  M.DruTrackReset()
+end
+function reco() upd(2); OUT[#OUT + 1] = "BEARNOTE " .. tostring(M.druReco) .. " " .. tostring(M.druNote); return M.druReco, M.druNote end
+function st(k) return M.buttons[k] and M.buttons[k].state end
+-- 3.3.5 combat log: timestamp, event, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, amount (SWING_DAMAGE)
+function hitMe(guid, amount) FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE", guid, "Mob", 0xa48, "GUID-player", "Kahuchan", 0x511, amount or 1, 0) end
+function hitOther(guid) FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE", guid, "Mob", 0xa48, "GUID-Tanky", "Tanky", 0x514, 100, 0) end
+-- the usual full-debuff state: Faerie Fire, Mangle, own Lacerate
+function allDebuffs(stacks, lacRemain) DEBUFFS.target = { deb(16857, 0, 20), deb(33878, 0, 20), deb(48568, stacks or 5, lacRemain or 15) } end
+'''
+
+# Single-target priority, readiness, thresholds, AoE mode.
+BEAR_ROTA = r'''
+upd()
+local p = MH.db.profile
+bearBase(); INCOMBAT = false
+check(M.activeRota == "bear", "bear bar for the rotation tests")
+-- out of combat: Enrage, then Faerie Fire (Feral) as the pull
+local k, n = reco(); check(k == "enrage" and st("enrage") == "glow" and n:find(S(5229), 1, true), "out of combat: Enrage before the pull: " .. tostring(k))
+p.druEnrage = false; k = reco(); check(k == "ff", "Enrage switched off: Faerie Fire pull: " .. tostring(k)); p.druEnrage = true
+AURAS.player = { { S(5229), 0, GetTime() + 8, 5229 } }
+k, n = reco(); check(k == "ff" and n:find(S(16857), 1, true), "Enrage up: Faerie Fire (Feral) as the pull: " .. tostring(k))
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED"); AURAS.player = {}
+k = reco(); check(k == "ff", "in combat the Faerie Fire debuff is missing: " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 20) }
+k = reco(); check(k == "mangle" and st("mangle") == "glow", "Mangle debuff missing: " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 20), deb(33878, 0, 0.4) }
+k = reco(); check(k == "mangle", "Mangle debuff ends within 0.5 s: renew: " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 20), deb(33878, 0, 1.2) }
+k = reco(); check(k == "lacerate", "Mangle debuff has 0.9 s: not renewed yet, Lacerate: " .. tostring(k))
+DEBUFFS.target = { deb(770, 0, 20), deb(46857, 0, 20) }
+k = reco(); check(k == "lacerate", "Faerie Fire (Balance) and Trauma count as the debuffs: " .. tostring(k))
+-- Lacerate: stacks and refresh time, only my own
+DEBUFFS.target = { deb(16857, 0, 20), deb(33878, 0, 20) }
+k = reco(); check(k == "lacerate", "no Lacerate: build it: " .. tostring(k))
+allDebuffs(3, 15); k = reco(); check(k == "lacerate", "3 stacks: Lacerate: " .. tostring(k))
+allDebuffs(5, 5); k, n = reco(); check(k == "lacerate", "5 stacks with 5 s left (<= 6.9): refresh: " .. tostring(k))
+allDebuffs(5, 8); COOLDOWNS[S(48564)] = 3; k = reco(); check(k ~= "lacerate", "5 stacks with 8 s left: no Lacerate: " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 20), deb(33878, 0, 20), { S(48568), 5, GetTime() + 15, 48568, "raid2" } }
+k = reco(); check(k == "lacerate", "another druid's Lacerate is not mine: " .. tostring(k))
+-- Berserk (hint, optional), then Mangle / Faerie Fire on cooldown
+allDebuffs(5, 15); COOLDOWNS = {}
+k = reco(); check(k == "berserk" and st("berserk") == "glow", "all up: Berserk hint: " .. tostring(k))
+p.druBerserk = false; k = reco(); check(k == "mangle", "Berserk switched off: Mangle on cooldown: " .. tostring(k)); p.druBerserk = true
+AURAS.player = { { S(50334), 0, GetTime() + 12, 50334 } }; k = reco(); check(k == "mangle", "Berserk running: Mangle: " .. tostring(k)); AURAS.player = {}
+COOLDOWNS[S(50334)] = 100; k = reco(); check(k == "mangle", "Berserk on cooldown: Mangle: " .. tostring(k))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(48564)); k = reco(); check(k == "ff", "just cast Mangle: Faerie Fire next: " .. tostring(k))
+for key in pairs(M.lastCastAt) do M.lastCastAt[key] = nil end
+COOLDOWNS[S(48564)] = 3; k = reco(); check(k == "ff", "Mangle on cooldown: Faerie Fire (Feral): " .. tostring(k))
+COOLDOWNS[S(16857)] = 4
+-- rage excess: Maul (not while Mangle is due within the GCD), Swipe at 5 stacks
+PLAYER_MANA = 45; k, n = reco(); check(k == "maul" and n:find("45", 1, true), "rage 45: Maul: " .. tostring(k))
+PLAYER_MANA = 39; k = reco(); check(k == "swipe", "rage 39 (< 40), 5 stacks: Swipe: " .. tostring(k))
+p.druMaulRage = 60; PLAYER_MANA = 45; k = reco(); check(k == "swipe", "Maul threshold raised to 60: Swipe: " .. tostring(k)); p.druMaulRage = 40
+COOLDOWNS[S(48564)] = 1.0; k = reco(); check(k == "swipe", "Mangle due in 1 s: no Maul, Swipe: " .. tostring(k))
+COOLDOWNS[S(48564)] = 3
+CURRENT[S(48480)] = true; k = reco(); check(k == "swipe", "Maul already queued: Swipe: " .. tostring(k)); CURRENT = {}
+PLAYER_MANA = 29; k = reco(); check(k == "mangle" and st("mangle") == "prep", "rage 29: nothing to dump, Mangle comes next (blue): " .. tostring(k) .. " " .. tostring(st("mangle")))
+PLAYER_MANA = 35; allDebuffs(4, 15); k = reco(); check(k == "lacerate", "4 stacks: Lacerate before Swipe: " .. tostring(k))
+allDebuffs(5, 15); k = reco(); check(k == "swipe" and st("swipe") == "glow", "5 stacks, rage 35: Swipe: " .. tostring(k))
+p.druSwipeRage = 40; k = reco(); check(k == "mangle", "Swipe threshold raised to 40: next one: " .. tostring(k)); p.druSwipeRage = 30
+-- readiness: usable (rage), range, unknown spells, no target
+PLAYER_MANA = 20; DEBUFFS.target = { deb(16857, 0, 20) }; USABLE[S(48564)] = false; COOLDOWNS = {}
+k = reco(); check(k == "lacerate", "Mangle not usable (rage): skipped: " .. tostring(k)); USABLE = {}
+KNOWN[48564], KNOWN[33987], KNOWN[33986], KNOWN[33878] = false, false, false, false
+k = reco(); check(k == "lacerate", "Mangle not known: skipped: " .. tostring(k))
+KNOWN[48564] = nil; KNOWN[33987] = nil
+k = reco(); check(k == "mangle", "a lower rank known is enough (level 70): " .. tostring(k)); KNOWN = {}
+DEBUFFS.target = { deb(16857, 0, 20) }; COOLDOWNS = { [S(50334)] = 100 }; RANGE.target = 0; SPELL_RANGE[S(16857)] = 1
+k = reco(); check(k == "ff", "out of melee range: only the ranged Faerie Fire (Feral) is left: " .. tostring(k)); RANGE, SPELL_RANGE = {}, {}
+-- Bash on a casting target, optional
+allDebuffs(5, 15); COOLDOWNS = { [S(50334)] = 100 }; CASTING.target = { "Frostbolt", 0, 2000 }
+k = reco(); check(k ~= "bash", "Bash off by default: " .. tostring(k))
+p.druBash = true; k = reco(); check(k == "bash", "casting target, Bash on: " .. tostring(k)); CASTING = {}
+k = reco(); check(k ~= "bash", "not casting: no Bash: " .. tostring(k)); p.druBash = false
+-- info line and no target
+local info = M.KR.info.__text
+check(info:find("20", 1, true) and info:find("5/5", 1, true), "info line: rage and Lacerate stacks: " .. tostring(info))
+NOTARGET = true; k = reco(); check(k == nil, "no target: nothing: " .. tostring(k)); NOTARGET = nil
+-- AoE mode: Swipe goes before the Lacerate upkeep, Maul first at rage excess
+bearBase(); allDebuffs(2, 15); COOLDOWNS = { [S(48564)] = 3, [S(16857)] = 4, [S(50334)] = 100 }
+Slash("aoe an"); check(p.druAoeMode == "on", "/ch aoe an")
+PLAYER_MANA = 35; k = reco(); check(k == "swipe", "AoE, rage 35, 2 stacks: Swipe before Lacerate: " .. tostring(k))
+check(M.KR.info.__text:find("AoE", 1, true), "info line shows AoE")
+PLAYER_MANA = 20; k = reco(); check(k == "lacerate", "AoE, rage 20: Lacerate upkeep: " .. tostring(k))
+PLAYER_MANA = 45; k = reco(); check(k == "maul", "AoE rage excess: Maul on several targets: " .. tostring(k))
+CURRENT[S(48480)] = true; k = reco(); check(k == "swipe", "AoE, Maul queued: Swipe: " .. tostring(k)); CURRENT = {}
+COOLDOWNS = { [S(16857)] = 4, [S(50334)] = 100 }; PLAYER_MANA = 35; k = reco(); check(k == "mangle", "AoE: Mangle on cooldown still first: " .. tostring(k))
+COOLDOWNS = { [S(48564)] = 3, [S(16857)] = 4, [S(50334)] = 100 }
+Slash("aoe aus"); check(p.druAoeMode == "off", "/ch aoe aus")
+k = reco(); check(k == "lacerate", "AoE off, 2 stacks: Lacerate first: " .. tostring(k))
+Slash("aoe auto"); check(p.druAoeMode == "auto", "/ch aoe auto")
+k = reco(); check(k == "lacerate", "auto, nobody attacks me: single target: " .. tostring(k))
+hitMe("GUID-m1"); hitMe("GUID-m2"); k = reco(); check(k == "lacerate", "auto, 2 enemies on me (< 3): single target: " .. tostring(k))
+hitMe("GUID-m3"); k = reco(); check(k == "swipe", "auto, 3 enemies on me: AoE, Swipe: " .. tostring(k))
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "UNIT_DIED", nil, nil, 0, "GUID-m3", "Mob", 0xa48); k = reco(); check(k == "lacerate", "one of them died: back to single target: " .. tostring(k))
+hitMe("GUID-m3"); k = reco(); check(k == "swipe", "3 again: AoE")
+for i = 1, 40 do Tick(0.15); hitMe("GUID-m1", 0); hitMe("GUID-m2", 0) end -- the third stops hitting
+upd(); k = reco(); check(k == "lacerate", "the third stopped attacking (window 4 s): single target: " .. tostring(k))
+p.druAoeCount = 2; k = reco(); check(k == "swipe", "AoE count set to 2: AoE: " .. tostring(k)); p.druAoeCount = 3
+-- a combat log with a missing or odd argument layout never errors
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE"); FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SPELL_DAMAGE", "GUID-x", "X", nil, "GUID-player", "Kahuchan", nil)
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "BEAR_ROTA OK"
+'''
+
+# Defensive slot: Survival Instincts, Frenzied Regeneration, Barkskin (health thresholds, damage burst).
+BEAR_DEF = r'''
+upd()
+local p = MH.db.profile
+bearBase(); FireEvent("PLAYER_REGEN_DISABLED"); allDebuffs(5, 15); COOLDOWNS[S(50334)] = 100
+local k, n = reco(); check(k ~= "sinst" and k ~= "frenz" and k ~= "bark", "full health: no defensive: " .. tostring(k))
+PLAYER_HP = 30; k, n = reco(); check(k == "sinst" and st("sinst") == "urgent" and n:find(S(61336), 1, true) and n:find("30", 1, true), "health 30 %: Survival Instincts, red: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_HP = 36; k = reco(); check(k ~= "sinst", "health 36 % (> 35): not yet: " .. tostring(k))
+p.druDefSIPct = 50; PLAYER_HP = 45; k = reco(); check(k == "sinst", "threshold set to 50: Survival Instincts at 45 %: " .. tostring(k)); p.druDefSIPct = 35
+PLAYER_HP = 30; AURAS.player = { { S(61336), 0, GetTime() + 15, 61336 } }; PLAYER_MANA = 40
+k, n = reco(); check(k == "frenz" and st("frenz") == "urgent", "Survival Instincts running, rage 40: Frenzied Regeneration: " .. tostring(k))
+PLAYER_MANA = 10; k = reco(); check(k ~= "frenz", "rage 10 (< 30): no Frenzied Regeneration: " .. tostring(k))
+PLAYER_MANA = 40; AURAS.player = { { S(61336), 0, GetTime() + 15, 61336 }, { S(22842), 0, GetTime() + 9, 22842 } }
+k = reco(); check(k ~= "frenz", "Frenzied Regeneration running: not again: " .. tostring(k))
+AURAS.player = {}; COOLDOWNS[S(61336)] = 100; k = reco(); check(k == "frenz", "Survival Instincts on cooldown, health 30 %: Frenzied Regeneration: " .. tostring(k))
+PLAYER_HP = 40; k = reco(); check(k == "frenz", "health 40 % (<= 45): Frenzied Regeneration: " .. tostring(k))
+PLAYER_HP = 46; k = reco(); check(k ~= "frenz", "health 46 % (> 45): " .. tostring(k))
+COOLDOWNS[S(22842)] = 100; PLAYER_HP = 30; k = reco(); check(k ~= "frenz" and k ~= "sinst", "both on cooldown: neither: " .. tostring(k))
+-- Barkskin: low health while taking damage, or a burst
+COOLDOWNS = { [S(50334)] = 100 }; PLAYER_HP = 60; M.DruTrackReset()
+k = reco(); check(k ~= "bark", "health 60 % without damage: no Barkskin: " .. tostring(k))
+hitMe("GUID-m1", 10); k, n = reco(); check(k == "bark" and st("bark") == "glow" and n:find(S(22812), 1, true), "health 60 % and taking damage: Barkskin (green): " .. tostring(k))
+AURAS.player = { { S(22812), 0, GetTime() + 12, 22812 } }; k = reco(); check(k ~= "bark", "Barkskin running: not again: " .. tostring(k)); AURAS.player = {}
+PLAYER_HP = 90; k = reco(); check(k ~= "bark", "health 90 %, small damage: no Barkskin: " .. tostring(k))
+M.DruTrackReset(); hitMe("GUID-m1", 30); k, n = reco(); check(k == "bark" and n:find("30", 1, true), "burst of 30 % within 4 s: Barkskin: " .. tostring(k) .. " " .. tostring(n))
+for i = 1, 40 do Tick(0.15) end
+k = reco(); check(k ~= "bark", "the damage left the window: no Barkskin: " .. tostring(k))
+COOLDOWNS[S(22812)] = 40; PLAYER_HP = 50; hitMe("GUID-m1", 10); k = reco(); check(k ~= "bark", "Barkskin on cooldown: " .. tostring(k))
+COOLDOWNS = { [S(50334)] = 100 }
+-- master switch and combat state
+p.druDef = false; PLAYER_HP = 20; k = reco(); check(k ~= "sinst" and k ~= "frenz" and k ~= "bark", "defensives off: " .. tostring(k)); p.druDef = true
+INCOMBAT = false; k = reco(); check(k ~= "sinst", "out of combat: no defensive: " .. tostring(k)); INCOMBAT = true
+-- the defensive slot also works without a target
+NOTARGET = true; k = reco(); check(k == "sinst", "no target, health 20 %: Survival Instincts: " .. tostring(k)); NOTARGET = nil
+INCOMBAT = false; PLAYER_HP = nil; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "BEAR_DEF OK"
+'''
+
+# Taunt slot: Growl when the target attacks someone else, Challenging Roar for several.
+BEAR_TAUNT = r'''
+upd()
+local p = MH.db.profile
+bearBase(); FireEvent("PLAYER_REGEN_DISABLED"); allDebuffs(5, 15); COOLDOWNS[S(50334)] = 100
+local k, n = reco(); check(k ~= "growl" and k ~= "croar", "the target attacks me: no taunt: " .. tostring(k))
+-- the boss attacks the other tank
+TARGETNAME, TARGETGUID, TARGETTARGET = "Boss", "GUID-boss", TANKY
+k = reco(); check(k ~= "growl", "a brief target change: no Growl yet: " .. tostring(k))
+upd(6)
+k, n = reco(); check(k == "growl" and st("growl") == "urgent" and n:find("Tanky", 1, true) and n:find("Boss", 1, true), "the boss attacks someone else for 0.5 s: Growl, red: " .. tostring(k) .. " " .. tostring(n))
+THREAT.target = { true, 3, 100, 100 }; k = reco(); check(k ~= "growl", "the threat API says I tank it: no Growl: " .. tostring(k)); THREAT = {}
+TARGETTARGET = ME; upd(6); k = reco(); check(k ~= "growl", "the boss attacks me: no Growl: " .. tostring(k))
+TARGETTARGET = TANKY; k = reco(); check(k ~= "growl", "target flipped back: wait for 0.5 s again: " .. tostring(k))
+upd(6); k = reco(); check(k == "growl", "stable again: Growl: " .. tostring(k))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(6795)); k = reco(); check(k ~= "growl", "Growl just cast: wait for the boss to turn: " .. tostring(k))
+for key in pairs(M.lastCastAt) do M.lastCastAt[key] = nil end
+COOLDOWNS[S(6795)] = 5; k = reco(); check(k ~= "growl", "Growl on cooldown (5 s): no hint: " .. tostring(k))
+COOLDOWNS[S(6795)] = 1.5; k = reco(); check(k == "growl" and st("growl") == "prep", "Growl ready in 1.5 s: blue: " .. tostring(k) .. " " .. tostring(st("growl")))
+COOLDOWNS = { [S(50334)] = 100 }
+RANGE.target = 0; k = reco(); check(k ~= "growl", "out of Growl's range: " .. tostring(k)); RANGE = {}
+INCOMBAT = false; k = reco(); check(k ~= "growl", "out of combat: no Growl: " .. tostring(k)); INCOMBAT = true
+p.druTaunt = false; k = reco(); check(k ~= "growl", "taunt hints off: " .. tostring(k))
+Slash("spott an"); check(p.druTaunt == true, "/ch spott an"); k = reco(); check(k == "growl", "taunt hints on again: " .. tostring(k))
+NOTARGET = true; k = reco(); check(k ~= "growl", "no target: no Growl: " .. tostring(k)); NOTARGET = nil
+-- Challenging Roar: several enemies on other players
+TARGETNAME, TARGETGUID, TARGETTARGET = "Training Dummy", nil, ME
+M.DruTrackReset(); hitOther("GUID-m1"); k = reco(); check(k ~= "croar", "one enemy on the tank: no Roar: " .. tostring(k))
+hitOther("GUID-m2"); k, n = reco(); check(k == "croar" and st("croar") == "urgent" and n:find("2", 1, true), "two enemies on the tank: Challenging Roar, red: " .. tostring(k) .. " " .. tostring(n))
+hitMe("GUID-m2"); k = reco(); check(k ~= "croar", "one of them turned to me: only one loose: " .. tostring(k))
+hitOther("GUID-m2"); k = reco(); check(k == "croar", "and back to the tank: Roar: " .. tostring(k))
+COOLDOWNS[S(5209)] = 120; k = reco(); check(k ~= "croar", "Roar on cooldown: " .. tostring(k)); COOLDOWNS = { [S(50334)] = 100 }
+p.druRoarCount = 3; k = reco(); check(k ~= "croar", "Roar needs 3 enemies now: " .. tostring(k))
+hitOther("GUID-m3"); k = reco(); check(k == "croar", "three enemies: Roar: " .. tostring(k)); p.druRoarCount = 2
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "UNIT_DIED", nil, nil, 0, "GUID-m2", "Mob", 0xa48)
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "UNIT_DIED", nil, nil, 0, "GUID-m3", "Mob", 0xa48)
+k = reco(); check(k ~= "croar", "two of them died: no Roar: " .. tostring(k))
+hitOther("GUID-m2"); hitOther("GUID-m3"); TARGETNAME, TARGETGUID, TARGETTARGET = "Boss", "GUID-boss", TANKY; upd(6)
+k, n = reco(); check(k == "croar", "Roar before Growl when several are loose: " .. tostring(k))
+for i = 1, 40 do Tick(0.15) end
+k = reco(); check(k == "growl", "the loose ones went quiet (window 4 s): Growl for the target: " .. tostring(k))
+p.druTaunt = false; hitOther("GUID-m2"); hitOther("GUID-m3"); k = reco(); check(k ~= "croar" and k ~= "growl", "taunt hints off: no Roar either: " .. tostring(k)); p.druTaunt = true
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(next(M.druTrack.me) == nil and next(M.druTrack.loose) == nil, "tracking reset after combat")
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "BEAR_TAUNT OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
     ("PALADIN", "{ 5, 11, 55 }", (("retlogin", RETLOGIN), ("ret_rota", RET_ROTA))),
+    ("DRUID", "{ 8, 55, 16 }", (("druid_login", DRUID_LOGIN), ("bear_rota", BEARCOMMON + BEAR_ROTA), ("bear_def", BEARCOMMON + BEAR_DEF), ("bear_taunt", BEARCOMMON + BEAR_TAUNT))),
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
 )
 
@@ -2202,7 +2518,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "OTHERCLASS", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 
