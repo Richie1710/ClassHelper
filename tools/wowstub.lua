@@ -99,6 +99,28 @@ local SPELLS = {
   [48516]={"Finsternis","Eclipse"}, [33592]={"Gleichgewicht der Kr\195\164fte","Balance of Power"},
   [33600]={"Verbessertes Feenfeuer","Improved Faerie Fire"}, [16880]={"Anmut der Natur","Nature's Grace"},
   [6562]={"Heldenhafte Pr\195\164senz","Heroic Presence"},
+  [69649]={"Frostatem","Frost Breath"},
+  -- Death Knight (max ranks; rank 1 talent spells for talent names)
+  [49909]={"Eisige Ber\195\188hrung","Icy Touch"}, [49921]={"Seuchenhieb","Plague Strike"}, [49924]={"Todessto\195\159","Death Strike"},
+  [55262]={"Herzsto\195\159","Heart Strike"}, [49930]={"Blutsto\195\159","Blood Strike"}, [50842]={"Pestilenz","Pestilence"},
+  [49941]={"Siedendes Blut","Blood Boil"}, [49938]={"Tod und Verfall","Death and Decay"}, [55271]={"Gei\195\159elsto\195\159","Scourge Strike"},
+  [42650]={"Armee der Toten","Army of the Dead"}, [55233]={"Vampirblut","Vampiric Blood"}, [48982]={"Runenzapfer","Rune Tap"},
+  [49005]={"Mal des Blutes","Mark of Blood"}, [49895]={"Todesmantel","Death Coil"}, [56815]={"Runenschlag","Rune Strike"},
+  [48792]={"Eisige Gegenwehr","Icebound Fortitude"}, [48707]={"Antimagische H\195\188lle","Anti-Magic Shell"},
+  [49028]={"Tanzende Runenwaffe","Dancing Rune Weapon"}, [49206]={"Gargoyle beschw\195\182ren","Summon Gargoyle"},
+  [57623]={"Horn des Winters","Horn of Winter"}, [45529]={"Blutzapfer","Blood Tap"}, [47568]={"Runenwaffe erm\195\164chtigen","Empower Rune Weapon"},
+  [56222]={"Dunkler Befehl","Dark Command"}, [49576]={"Todesgriff","Death Grip"}, [49222]={"Knochenschild","Bone Shield"},
+  [46584]={"Totenerweckung","Raise Dead"}, [63560]={"Ghulraserei","Ghoul Frenzy"}, [48743]={"Todespakt","Death Pact"},
+  [48266]={"Blutpr\195\164senz","Blood Presence"}, [48265]={"Unheilige Pr\195\164senz","Unholy Presence"},
+  [55095]={"Frostfieber","Frost Fever"}, [55078]={"Blutseuche","Blood Plague"}, [58646]={"St\195\164rke der Erde","Strength of Earth"},
+  [63334]={"Glyphe der Krankheit","Glyph of Disease"}, [49208]={"Ernte","Reaping"}, [66799]={"Verw\195\188stung","Desolation"},
+  [63583]={"Verw\195\188stung","Desolation"}, [66803]={"Verw\195\188stung","Desolation"}, [2825]={"Kampfrausch","Bloodlust"},
+  [71401]={"Eisiger Zorn","Icy Rage"},
+  [71492]={"Geschwindigkeit der Vrykul","Speed of the Vrykul"}, [71560]={"Geschwindigkeit der Vrykul","Speed of the Vrykul"},
+  [53344]={"Rune des gefallenen Kreuzfahrers","Rune of the Fallen Crusader"}, [53341]={"Rune des Cinderglacier","Rune of Cinderglacier"},
+  [53343]={"Rune des Razorice","Rune of Razorice"}, [62158]={"Rune des Steinhautgargoyles","Rune of the Stoneskin Gargoyle"},
+  [70164]={"Rune des nerubischen Panzers","Rune of the Nerubian Carapace"},
+  [49182]={"Klingenbarriere","Blade Barrier"}, -- Blood talent (rank 1 spell = talent name)
 }
 -- Priest (shadow): every rank shares the name, like the client; cast = cast time in ms (7th value)
 do
@@ -270,8 +292,30 @@ function UnitCreatureType(u)
 end
 -- mana and target health for the Arcane rotation
 PLAYER_MANA, PLAYER_MANA_MAX, TARGET_HP = 30000, 30000, 100
-function UnitPower(u) if u == "player" then return PLAYER_MANA end return 0 end
-function UnitPowerMax(u) if u == "player" then return PLAYER_MANA_MAX end return 0 end
+-- runic power (power type 6, Death Knight): PLAYER_RP / PLAYER_RP_MAX
+PLAYER_RP, PLAYER_RP_MAX = 0, 100
+function UnitPower(u, t) if u == "player" then if t == 6 then return PLAYER_RP end return PLAYER_MANA end return 0 end
+function UnitPowerMax(u, t) if u == "player" then if t == 6 then return PLAYER_RP_MAX end return PLAYER_MANA_MAX end return 0 end
+-- Death Knight runes: slots 1-2 Blood, 3-4 Unholy, 5-6 Frost (like the client). RUNE_CD[i] = seconds
+-- left (nil/0 = ready), RUNE_DUR = full recharge; RUNE_TYPES[i] = 1 Blood, 2 Unholy, 3 Frost, 4 Death
+-- (nil = the slot's base type, false = not known yet after login: GetRuneType returns nil).
+RUNE_CD, RUNE_TYPES, RUNE_DUR = {}, {}, 10
+function GetRuneCooldown(i)
+  local left = RUNE_CD[i]
+  if left and left > 0 then return now - (RUNE_DUR - left), RUNE_DUR, false end
+  return 0, RUNE_DUR, true
+end
+function GetRuneType(i)
+  local t = RUNE_TYPES[i]
+  if t == false then return nil end
+  return t or math.floor((i + 1) / 2)
+end
+-- glyphs: GLYPHS[socket] = glyph spell ID (enabled, type, spell ID, icon like 3.3.5)
+GLYPHS = {}
+function GetGlyphSocketInfo(i) if GLYPHS[i] then return 1, (i % 2 == 1) and 1 or 2, GLYPHS[i], "icon" end return 1, (i % 2 == 1) and 1 or 2, nil, nil end
+-- talents by name: TALENTS = { { tab = 3, id = 49208, rank = 3 }, ... } (id = the talent's rank 1 spell)
+TALENTS = {}
+-- (GetNumTalents / GetTalentInfo: one merged version below, serving TALENTS and TALENT_LIST)
 -- boss frames: BOSSES.boss1 = { name=, hp=, attackable= }; a target named like a boss is that boss
 BOSSES = {}
 function UnitHealth(u)
@@ -282,11 +326,13 @@ function UnitHealth(u)
   return 100
 end
 function UnitHealthMax() return 100 end
+-- target level: TARGET_LEVEL = -1 makes the target a skull-level boss (default 80)
 -- focus: FOCUS = { name=, hostile=, dead=, guid=, hp= } or nil (no focus); PET = true while the player's pet (Water Elemental) is out
 PET = false
 function UnitExists(u) return (u == "target" and not NOTARGET) or (u == "focus" and FOCUS ~= nil) or (u == "pet" and PET == true) or raidEntry(u) ~= nil or BOSSES[u] ~= nil end
 function UnitIsDead(u)
   if u == "focus" then return FOCUS ~= nil and FOCUS.dead or false end
+  if u == "pet" then return PET_DEAD == true end
   if u == "target" then return TARGET_DEAD == true end
   return BOSSES[u] ~= nil and BOSSES[u].dead or false
 end
@@ -355,7 +401,7 @@ PARTY = 0 -- group members besides the player (tests set it)
 function GetNumPartyMembers() return PARTY end
 -- unit level (-1 = ??) and classification: LEVELS[unit], CLASSIFICATION[unit]
 LEVELS, CLASSIFICATION = {}, {}
-function UnitLevel(u) return LEVELS[u] or 80 end
+function UnitLevel(u) if LEVELS[u] then return LEVELS[u] end if u == "target" then return TARGET_LEVEL or 80 end return 80 end -- merged: LEVELS (druid/priest) and TARGET_LEVEL (DK)
 function UnitClassification(u) return CLASSIFICATION[u] or "normal" end
 function GetNetStats() return 0, 0, 100, 100 end
 
@@ -369,9 +415,16 @@ function GetActiveTalentGroup() return 1 end
 -- TALENT_LIST[tab] = { { spellId, rank, maxRank }, ... }: the talents GetTalentInfo walks (the name is the spell's)
 TALENT_LIST = {}
 TALENTS_UNREADABLE = false -- true: the client answers with no talents (right after login)
-function GetNumTalents(tab) if TALENTS_UNREADABLE then return 0 end return TALENT_LIST[tab] and #TALENT_LIST[tab] or 0 end
+-- merged: TALENT_LIST[tab] = { { spellId, rank, maxRank } } (druid/priest tests) and TALENTS = { { tab, id, rank, max } } (death knight tests)
+local function talentRows(tab)
+  local rows = {}
+  for _, t in ipairs(TALENT_LIST[tab] or {}) do rows[#rows + 1] = { t[1], t[2], t[3] } end
+  for _, t in ipairs(TALENTS) do if t.tab == tab then rows[#rows + 1] = { t.id, t.rank, t.max or t.rank } end end
+  return rows
+end
+function GetNumTalents(tab) if TALENTS_UNREADABLE then return 0 end return #talentRows(tab) end
 function GetTalentInfo(tab, i)
-  local t = TALENT_LIST[tab] and TALENT_LIST[tab][i]
+  local t = talentRows(tab)[i]
   if not t then return nil end
   return GetSpellInfo(t[1]), "icon", 1, 1, t[2], t[3]
 end
@@ -443,8 +496,10 @@ local function newObj(kind, name)
   return setmetatable(o, { __index = function(t, k)
     local f = rawget(_G, "FRAME_" .. k)
     if f then return f end
-    -- methods are CamelCase; an ALL-CAPS key is an event name (a module event handler lookup must stay nil)
-    if type(k) == "string" and k:match("^%u") and k:match("%l") then return function() end end
+    -- unknown widget methods (CamelCase) are no-ops; ALL_CAPS names are event handlers a frame
+    -- doesn't have unless the addon defines them (ClassHelper registers a class module's extra
+    -- EVENTS only when the main frame has no handler of that name)
+    if type(k) == "string" and k:match("^%u") and not k:match("^[%u%d_]+$") then return function() end end
     return nil
   end })
 end
