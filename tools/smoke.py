@@ -1502,6 +1502,8 @@ local o = opts()
 check(o.args.paladin.hidden() == false, "paladin option group shown")
 check(o.args.paladin.args.palUsePallyPower.disabled() == true, "PallyPower option greyed without PallyPower")
 check(MH.db.profile.palUsePallyPower == true and MH.db.profile.palJudgement == "wisdom", "paladin defaults")
+check(o.args.priest.hidden() == true and o.args.priestShadow.hidden() == true and o.args.priestShadowDef.hidden() == true, "priest option groups hidden for a paladin")
+check(FRAMES.ClassHelperButton_vt == nil and FRAMES.ClassHelperBuff_pri_form == nil, "no priest frames for a paladin")
 check(ClassHelperFrame.__shown, "rotation bar shown")
 for _, k in ipairs(''' + PROT_SET + r''') do check(shown(k), "Prot button shown: " .. k) end
 for _, k in ipairs({ "aw", "cs", "dstorm", "exo", "hwrath" }) do check(not shown(k), "Ret-only button hidden: " .. k) end
@@ -1879,6 +1881,8 @@ check(not ClassHelperFrame.__shown, "no rotation bar")
 local o = opts()
 check(o.args.paladin.hidden() == true, "paladin options hidden")
 check(FRAMES.ClassHelperBuffBar.__shown and buffShown("flask") and buffShown("food"), "buff bar with flask and food")
+check(o.args.priest.hidden() == true and o.args.priestShadow.hidden() == true, "priest options hidden")
+check(FRAMES.ClassHelperButton_vt == nil and FRAMES.ClassHelperBuff_pri_form == nil, "no priest frames")
 check(FRAMES.ClassHelperBuff_pal_seal == nil and FRAMES.ClassHelperButton_seal == nil, "no paladin frames")
 for _, cmd in ipairs({ "help", "", "rota", "report", "debug on", "debug off", "flask", "analyse start", "analyse stop", "show", "hide", "config" }) do Slash(cmd) end
 Slash("show"); check(not ClassHelperFrame.__shown, "warrior: /ch show keeps the empty bar hidden")
@@ -2190,10 +2194,375 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "DEFENSIVE OK"
 '''
 
+# ---------------------------------------------------------------------------------------------
+# Priest (Shadow): own Lua state per language, class and talents fixed at login (Shadow most points).
+# ---------------------------------------------------------------------------------------------
+PRI_SET = '{ "form", "ifire", "fort", "ve", "fiend", "vt", "swp", "dp", "mb", "swd", "mf", "ms", "cd", "disp", "pws", "fade", "silence", "hymn" }'
+
+# Login: buttons, macros, buff bar, options, defaults, mode switching (talents, Shadowform, fixed mode,
+# in combat), slash commands.
+PRIEST_LOGIN = r'''
+upd()
+check(M.CLASS == "PRIEST" and M.classMod ~= nil and M.activeRota == "shadow", "shadow priest at login: " .. tostring(M.activeRota))
+checkNoMage("priest")
+check(ClassHelperFrame.__shown, "shadow bar shown")
+for _, k in ipairs(''' + PRI_SET + r''') do check(shown(k), "shadow button shown: " .. k) end
+check(not shown("seal") and FRAMES.ClassHelperButton_lb == nil and FRAMES.ClassHelperButton_mangle == nil, "no paladin, mage or druid buttons")
+check(FRAMES.ClassHelperBuff_pal_seal == nil and FRAMES.ClassHelperBuff_dru_motw == nil, "no paladin or druid buff entries")
+local o = opts()
+check(o.args.priest.hidden() == false and o.args.priestShadow.hidden() == false and o.args.priestShadowDef.hidden() == false, "priest option groups shown")
+check(o.args.paladin.hidden() == true and o.args.palret.hidden() == true, "paladin option groups hidden")
+for _, g in ipairs({ o.args.priest, o.args.priestShadow, o.args.priestShadowDef }) do
+  for k, a in pairs(g.args) do
+    if type(a.name) == "function" then check(type(a.name()) == "string", "option name text: " .. k) end
+    if type(a.desc) == "function" then check(type(a.desc()) == "string", "option desc text: " .. k) end
+    if a.values then check(type(a.values()) == "table", "option values: " .. k) end
+  end
+end
+local p = MH.db.profile
+check(p.priRotationMode == "auto" and p.priAoeMode == "auto" and p.priAoeCount == 3 and p.priMindBlast == "auto" and p.priManaReg == false, "priest defaults")
+check(p.priSwdMode == "moving" and p.priFiendMode == "both" and p.priFiendMana == 60 and p.priDispMana == 25 and p.priWait == 0.3, "priest rotation defaults")
+check(p.priDef == true and p.priDispHP == 30 and p.priFade == true and p.priFadePct == 85 and p.priKick == false, "priest defense defaults")
+-- fixed macros, names from GetSpellInfo
+check(macro("form") == "#showtooltip " .. S(15473) .. "\n/cast !" .. S(15473), "Shadowform macro never toggles off: " .. macro("form"))
+check(macro("mf") == "#showtooltip " .. S(48156) .. "\n/cast [@target,harm,nodead] !" .. S(48156), "Mind Flay macro keeps a running channel: " .. macro("mf"))
+check(macro("ms"):find("/cast [@target,harm,nodead] !" .. S(53023), 1, true), "Mind Sear macro")
+check(macro("pws"):find("/cast [@player] " .. S(48066), 1, true), "Shield on myself: " .. macro("pws"))
+check(macro("silence"):find("/cast [mod:shift,@focus,harm,nodead][@target,harm,nodead] " .. S(15487), 1, true), "Silence: target, Shift = focus: " .. macro("silence"))
+check(macro("vt"):find(S(48160), 1, true) and macro("swp"):find(S(48125), 1, true) and macro("dp"):find(S(48300), 1, true) and macro("mb"):find(S(48127), 1, true), "DoT and Mind Blast macros")
+check(macro("fiend"):find(S(34433), 1, true) and macro("disp"):find("/cast " .. S(47585), 1, true) and macro("fade"):find("/cast " .. S(25429), 1, true) and macro("hymn"):find(S(64901), 1, true), "Fiend, Dispersion, Fade, Hymn macros")
+check(not macro("vt"):find("/use 10", 1, true), "no mage gloves line in priest macros")
+check(macro("cd"):find("/use item:40212", 1, true), "cooldown button holds the potion (Wild Magic): " .. macro("cd"))
+-- buff bar
+local B = function(k) return FRAMES["ClassHelperBuff_" .. k] end
+for _, k in ipairs({ "pri_form", "pri_ifire", "pri_fort", "flask", "food" }) do check(buffShown(k), "priest buff entry shown: " .. k) end
+check(isRed(B("pri_form")) and isRed(B("pri_ifire")) and isRed(B("pri_fort")), "nothing up: buff entries red")
+check(B("pri_fort").__attr.macrotext == "/cast [@player,nogroup] " .. S(48161) .. "; [@player] " .. S(48162), "Fortitude macro: alone single, in a group Prayer: " .. tostring(B("pri_fort").__attr.macrotext))
+check(B("pri_form").__attr.macrotext == "/cast !" .. S(15473), "form entry never cancels Shadowform")
+check(B("pri_ifire").__attr.spell == S(48168), "Inner Fire entry casts it")
+AURAS.player = { { S(15473), 0, GetTime() + 3000, 15473 }, { S(48168), 0, GetTime() + 1800, 48168 }, { S(25389), 0, GetTime() + 1800, 25389 } }; upd()
+check(isGreen(B("pri_form")) and isGreen(B("pri_ifire")) and isGreen(B("pri_fort")), "buffs up (Fortitude by a lower rank): green")
+AURAS.player = { { S(48162), 0, GetTime() + 1800, 48162 } }; upd(); check(isGreen(B("pri_fort")), "Prayer of Fortitude counts too")
+AURAS.player = {}
+for _, k in ipairs({ "pri_form", "pri_ifire", "pri_fort" }) do FRAMES["ClassHelperBuff_" .. k].__scripts.OnEnter(FRAMES["ClassHelperBuff_" .. k]) end
+
+-- talents: another tree on top -> no bar, until Shadowform is up (auto mode)
+PLAYER_TALENTS = { 40, 8, 23 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "Discipline talents, no Shadowform: no bar")
+AURAS.player = { { S(15473), 0, GetTime() + 3000, 15473 } }; FireEvent("UNIT_AURA", "player"); upd()
+check(M.activeRota == "shadow" and ClassHelperFrame.__shown, "Shadowform up: bar (auto mode)")
+AURAS.player = {}; FireEvent("UNIT_AURA", "player"); upd()
+check(M.activeRota == "none", "Shadowform gone again: bar hidden")
+Slash("rota schatten"); upd()
+check(p.priRotationMode == "shadow" and M.activeRota == "shadow" and ClassHelperFrame.__shown, "/ch rota schatten: bar in any spec")
+Slash("rota auto"); upd()
+check(p.priRotationMode == "auto" and M.activeRota == "none", "/ch rota auto: back to talents")
+PLAYER_TALENTS = { 5, 8, 58 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "shadow", "respec to Shadow: bar")
+PLAYER_TALENTS = { 20, 20, 20 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none", "no tree with the most points: no bar")
+PLAYER_TALENTS = { 5, 8, 58 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+-- switch in combat waits for the end of combat (secure buttons)
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_TALENTS = { 40, 8, 23 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "shadow" and ClassHelperFrame.__shown and M.rotaPending, "respec in combat: switch pending")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "none" and not ClassHelperFrame.__shown, "after combat: bar hidden")
+PLAYER_TALENTS = { 5, 8, 58 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "shadow", "Shadow again")
+-- option and slash commands
+o.args.priest.args.priRotationMode.set(nil, "shadow"); check(p.priRotationMode == "shadow", "option: fixed shadow mode")
+o.args.priest.args.priRotationMode.set(nil, "auto")
+local before = #OUT
+for _, cmd in ipairs({ "help", "rota", "rota xyz", "aoe", "aoe an", "aoe aus", "aoe auto", "aoe xyz", "mindblast", "mindblast immer", "mindblast nie", "mindblast auto", "mindblast xyz",
+    "manareg", "manareg an", "manareg aus", "fade", "fade 90", "kick", "kick an", "kick aus", "schatten", "shadow", "priester", "config" }) do Slash(cmd) end
+check(#OUT > before + 15, "priest slash commands print")
+check(p.priFadePct == 90 and p.priKick == false and p.priManaReg == false and p.priMindBlast == "auto" and p.priAoeMode == "auto", "slash commands changed the settings")
+Slash("fade 5"); check(p.priFadePct == 50, "Fade threshold is clamped")
+Slash("fade 100000"); check(p.priFadePct == 100, "Fade threshold is clamped (top)")
+Slash("fade 85")
+Slash("mindblast always"); check(p.priMindBlast == "always", "/ch mindblast always (English alias)")
+Slash("mindblast never"); check(p.priMindBlast == "never", "/ch mindblast never")
+Slash("mindblast auto")
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "PRIEST_LOGIN OK"
+'''
+
+PRICOMMON = r'''
+ME = { name = "Kahuchan", class = "PRIEST" }
+TANKY = { name = "Tanky", class = "WARRIOR" }
+PRI_GEN = 0
+function L(s) return M.L(s) end
+-- aura entry: { name, stacks, expires, spellId, caster }
+function aura(id, remain, count, caster) return { S(id), count or 0, GetTime() + (remain or 3000), id, caster } end
+function priBase()
+  INCOMBAT = false
+  PLAYER_TALENTS = { 5, 8, 58 }; FireEvent("PLAYER_TALENT_UPDATE")
+  PRI_GEN = PRI_GEN + 1
+  AURAS = { player = { aura(15473), aura(48168), aura(48161) } }
+  DEBUFFS = { player = {}, target = {} }
+  THREAT, CASTING, CHANNELS, CHANNEL = {}, {}, {}, nil
+  COOLDOWNS, RANGE, USABLE, SPELL_RANGE, KNOWN, FOCUS, BOSSES = {}, {}, {}, {}, {}, nil, {}
+  COOLDOWN_DURATION = {}
+  for id, d in pairs({ [48127] = 8, [34433] = 300, [47585] = 120, [48158] = 12, [48066] = 4, [25429] = 30, [15487] = 45, [64901] = 360 }) do COOLDOWN_DURATION[S(id)] = d end
+  PLAYER_MANA, PLAYER_MANA_MAX, PLAYER_HP, TARGET_HP, NOTARGET, MOVING, PARTY = 30000, 30000, nil, 100, nil, nil, 0
+  TARGETNAME, TARGETGUID, TARGETTARGET = "Training Dummy", "GUID-dummy" .. PRI_GEN, ME
+  LEVELS, CLASSIFICATION, EQUIPPED, ITEM_USE, SLOT_COOLDOWNS = {}, {}, {}, {}, {}
+  FireEvent("UNIT_INVENTORY_CHANGED", "player") -- out of combat: macros are rebuilt
+  RAID = { ME, TANKY }
+  local p = MH.db.profile
+  p.priAoeMode, p.priAoeCount, p.priMindBlast, p.priManaReg, p.priSwdMode, p.priFiendMode, p.priFiendMana, p.priDispMana, p.priWait =
+    "auto", 3, "auto", false, "moving", "both", 60, 25, 0.3
+  p.priDef, p.priDispHP, p.priShieldHP, p.priShieldBurst, p.priFade, p.priFadePct, p.priKick = true, 30, 75, 15, true, 85, false
+  p.useGloves = true
+  for k in pairs(M.lastCastAt) do M.lastCastAt[k] = nil end
+  M.PriTrackReset()
+  upd(2)
+  INCOMBAT = true
+  M.priTrack.start = GetTime() - 2 -- 2 s into the fight
+  upd(2)
+end
+-- an inventory change while out of combat (the macros are rebuilt then)
+function invChanged() INCOMBAT = false; FireEvent("UNIT_INVENTORY_CHANGED", "player"); INCOMBAT = true end
+function reco() upd(2); OUT[#OUT + 1] = "PRINOTE " .. tostring(M.priReco) .. " " .. tostring(M.priNote); return M.priReco, M.priNote end
+function st(k) return M.buttons[k] and M.buttons[k].state end
+function dots(vt, swp, dp, weave)
+  local t = {}
+  if vt then t[#t + 1] = aura(48160, vt, 0) end
+  if swp then t[#t + 1] = aura(48125, swp, 0) end
+  if dp then t[#t + 1] = aura(48300, dp, 0) end
+  if weave then t[#t + 1] = aura(15258, 12, weave, "someone") end
+  DEBUFFS.target = t
+end
+function link(id) return "|cff9d9d9d|Hitem:" .. id .. ":0:0:0:0:0:0:0:0|h[Item]|h|r" end
+function hitMe(guid, amount) FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE", guid, "Mob", 0xa48, "GUID-player", "Kahuchan", 0x511, amount or 1, 0) end
+function hitOther(guid) FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE", guid, "Mob", 0xa48, "GUID-Tanky", "Tanky", 0x514, 100, 0) end
+'''
+
+# Rotation order, buffs, Shadow Weaving, DoT timing, Mind Blast rule, Shadowfiend, Shadow Word: Death,
+# Dispersion, Mind Flay hold, movement, AoE, cooldown button, Vampiric Embrace.
+PRI_ROTA = r'''
+local p = MH.db.profile
+-- buffs before the pull
+priBase(); INCOMBAT = false; AURAS.player = {}; dots()
+local k, n = reco(); check(k == "form" and st("form") == "glow", "no Shadowform out of combat: Shadowform: " .. tostring(k) .. " " .. tostring(st("form")))
+INCOMBAT = true; k = reco(); check(k == "form" and st("form") == "urgent", "lost in combat: red: " .. tostring(k) .. " " .. tostring(st("form")))
+INCOMBAT = false; AURAS.player = { aura(15473) }; k = reco(); check(k == "ifire", "Inner Fire next: " .. tostring(k))
+AURAS.player = { aura(15473), aura(48168) }; k = reco(); check(k == "fort", "then Fortitude: " .. tostring(k))
+AURAS.player = { aura(15473), aura(48168), aura(48162) }; k, n = reco(); check(k == "vt" and n:find(S(48160), 1, true), "buffed (Prayer of Fortitude): Pull with Vampiric Touch: " .. tostring(k) .. " " .. tostring(n))
+INCOMBAT = true; AURAS.player = { aura(15473) }; k = reco(); check(k ~= "ifire" and k ~= "fort", "Inner Fire and Fortitude only out of combat: " .. tostring(k))
+NOTARGET = true; INCOMBAT = false; AURAS.player = { aura(15473), aura(48168), aura(48161) }; k, n = reco(); check(k == nil, "buffed without a target: nothing: " .. tostring(k)); NOTARGET = nil
+check(M.buttons.vt.state ~= "glow", "no glow without a target")
+-- Vampiric Embrace on bosses only
+priBase(); dots(10, 10, 10, 5)
+k = reco(); check(k ~= "ve", "normal target: no Vampiric Embrace: " .. tostring(k))
+BOSSES.boss1 = { name = "Boss", hp = 100, guid = TARGETGUID }; k, n = reco(); check(k == "ve" and n:find(S(15286), 1, true), "boss target: Vampiric Embrace: " .. tostring(k))
+AURAS.player = { aura(15473), aura(48168), aura(48161), aura(15286) }; k = reco(); check(k ~= "ve", "Vampiric Embrace up: " .. tostring(k))
+BOSSES = {}; LEVELS.target = -1; AURAS.player = { aura(15473), aura(48168), aura(48161) }; k = reco(); check(k == "ve", "level ?? target counts as a boss: " .. tostring(k))
+LEVELS = {}; CLASSIFICATION.target = "worldboss"; k = reco(); check(k == "ve", "world boss classification: " .. tostring(k))
+CLASSIFICATION = {}
+-- order: VT > SW:P (after 5 Shadow Weaving stacks) > DP > Mind Blast > Mind Flay
+priBase(); dots()
+k = reco(); check(k == "vt", "nothing on the target: Vampiric Touch: " .. tostring(k))
+dots(15); k = reco(); check(k == "dp", "VT up, Weaving 0: no SW:P yet, Devouring Plague: " .. tostring(k))
+dots(15, nil, 20); k, n = reco(); check(k == "mb", "VT, DP up: Mind Blast: " .. tostring(k) .. " " .. tostring(n))
+check(n:find(S(48127), 1, true), "note names Mind Blast")
+COOLDOWNS[S(48127)] = 5; k = reco(); check(k == "mf", "Mind Blast on cooldown: Mind Flay filler: " .. tostring(k))
+dots(15, nil, 20, 3); k = reco(); check(k == "mf", "Weaving 3: still no SW:P: " .. tostring(k))
+dots(15, nil, 20, 5); k = reco(); check(k == "swp", "Weaving 5: SW:P: " .. tostring(k))
+dots(15, 18, 20, 5); k = reco(); check(k == "mf", "all DoTs up, Mind Blast on cooldown: Mind Flay: " .. tostring(k))
+COOLDOWNS[S(48127)] = 0.2; k = reco(); check(k == "mb", "Mind Blast ready in 0.2 s (wait tolerance 0.3): it keeps the glow: " .. tostring(k))
+COOLDOWNS[S(48127)] = 0.9; k = reco(); check(k == "mf", "ready in 0.9 s: Mind Flay now: " .. tostring(k))
+p.priWait = 1; k = reco(); check(k == "mb", "wait tolerance 1 s: Mind Blast: " .. tostring(k)); p.priWait = 0.3
+-- Shadow Weaving wait ends after PRI_SWP_WAIT s on the same target, or without the talent
+priBase(); dots(15, nil, 20, 2); COOLDOWNS[S(48127)] = 5; COOLDOWNS[S(34433)] = 200
+k = reco(); check(k == "mf", "Weaving 2: waiting: " .. tostring(k))
+for i = 1, 90 do Tick(0.15) end -- 13.5 s on the same target
+dots(15, nil, 20, 2); k, n = reco(); check(k == "swp", "waited long enough: SW:P without 5 stacks: " .. tostring(k) .. " " .. tostring(n))
+priBase(); KNOWN[15257], KNOWN[15331], KNOWN[15332] = false, false, false; dots(15, nil, 20, 0); COOLDOWNS[S(48127)] = 5
+k = reco(); check(k == "swp", "no Shadow Weaving talent: SW:P at once: " .. tostring(k))
+-- DoT refresh: VT before it falls off (cast time + latency), others only when gone
+priBase(); dots(1.2, 18, 20, 5); COOLDOWNS[S(48127)] = 5
+k, n = reco(); check(k == "vt" and n:find("0.9", 1, true), "VT with 0.9 s left (cast 1.5 s + latency 0.1 s): renew: " .. tostring(k) .. " " .. tostring(n))
+dots(2.0, 18, 20, 5); k = reco(); check(k == "mf", "VT with 1.7 s left: not yet: " .. tostring(k))
+dots(nil, 18, 20, 5); k = reco(); check(k == "vt", "VT gone: VT: " .. tostring(k))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(48160)); k = reco(); check(k ~= "vt", "VT just cast, aura not yet seen: no second VT: " .. tostring(k))
+for i = 1, 6 do Tick(0.15) end; k = reco(); check(k == "vt", "VT really missing: recommended again: " .. tostring(k))
+for key in pairs(M.lastCastAt) do M.lastCastAt[key] = nil end
+dots(10, 1.0, 1.0, 5); k = reco(); check(k ~= "swp" and k ~= "dp", "SW:P and DP with 0.7 s left: no clipping: " .. tostring(k))
+CASTING.player = { S(48160), 0, 0 }; dots(nil, 18, 20, 5); k = reco(); check(k ~= "vt", "casting VT right now: no second VT: " .. tostring(k)); CASTING = {}
+-- cast times: VT needs a standing player, Mind Blast too; instants stay
+priBase(); dots(nil, nil, nil, 5); MOVING = true
+k, n = reco(); check(k == "swp", "moving: SW:P (instant), no Vampiric Touch: " .. tostring(k))
+dots(nil, 18, nil, 5); k = reco(); check(k == "dp", "moving: Devouring Plague: " .. tostring(k))
+dots(nil, 18, 20, 5); k, n = reco(); check(k == "swd" and n:find(S(48158), 1, true), "moving: Shadow Word: Death: " .. tostring(k) .. " " .. tostring(n))
+COOLDOWNS[S(48158)] = 8; k, n = reco(); check(k == nil and n == L("Bewegung: nichts Sofortiges bereit"), "moving, nothing instant ready: no glow and a note: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_HP = 35; COOLDOWNS[S(48158)] = nil; k = reco(); check(k ~= "swd", "Shadow Word: Death below 40% health: backlash, no hint: " .. tostring(k)); PLAYER_HP = nil; MOVING = nil
+-- Shadow Word: Death as a filler (setting)
+priBase(); dots(15, 18, 20, 5); p.priSwdMode = "moving"; COOLDOWNS[S(48127)] = 5
+k = reco(); check(k == "mf", "standing, setting 'moving': Mind Flay: " .. tostring(k))
+p.priSwdMode = "filler"; k = reco(); check(k == "swd", "setting 'filler': Shadow Word: Death before Mind Flay: " .. tostring(k))
+p.priSwdMode = "off"; MOVING = true; k = reco(); check(k ~= "swd", "setting off: never: " .. tostring(k)); MOVING = nil; p.priSwdMode = "moving"
+-- Shadowfiend: 15 s into the fight, or below the mana threshold
+priBase(); dots(15, 18, 20, 5); COOLDOWNS[S(48127)] = 5
+k = reco(); check(k ~= "fiend", "2 s into the fight, full mana: no Shadowfiend: " .. tostring(k))
+M.priTrack.start = GetTime() - 16; k, n = reco(); check(k == "fiend" and n:find("16", 1, true), "16 s into the fight: Shadowfiend: " .. tostring(k) .. " " .. tostring(n))
+M.priTrack.start = GetTime() - 2; PLAYER_MANA = 15000; k, n = reco(); check(k == "fiend" and n:find("50", 1, true), "mana 50% (< 60): Shadowfiend early: " .. tostring(k) .. " " .. tostring(n))
+p.priFiendMode = "time"; k = reco(); check(k ~= "fiend", "mode 'time': low mana alone doesn't count: " .. tostring(k))
+p.priFiendMode = "mana"; M.priTrack.start = GetTime() - 30; PLAYER_MANA = 30000; k = reco(); check(k ~= "fiend", "mode 'mana': time alone doesn't count: " .. tostring(k))
+p.priFiendMode = "both"; p.priFiendMana = 30; PLAYER_MANA = 15000; M.priTrack.start = GetTime() - 2; k = reco(); check(k ~= "fiend", "threshold 30%: 50% mana is fine: " .. tostring(k)); p.priFiendMana = 60
+PLAYER_MANA = 15000; COOLDOWNS[S(34433)] = 200; k = reco(); check(k ~= "fiend", "Shadowfiend on cooldown: " .. tostring(k))
+COOLDOWNS = { [S(48127)] = 5 }; INCOMBAT = false; k = reco(); check(k ~= "fiend", "out of combat: no Shadowfiend: " .. tostring(k)); INCOMBAT = true
+RANGE.target = 0; k = reco(); check(k ~= "fiend", "out of range: " .. tostring(k)); RANGE = {}
+-- Dispersion for mana: low mana, no Shadowfiend about to help
+priBase(); dots(15, 18, 20, 5); COOLDOWNS[S(48127)] = 5; COOLDOWNS[S(34433)] = 200; PLAYER_MANA = 6000 -- 20%
+k, n = reco(); check(k == "disp" and st("disp") == "glow" and n:find("20", 1, true), "mana 20%, Fiend on cooldown: Dispersion (green): " .. tostring(k) .. " " .. tostring(st("disp")))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(34433)); COOLDOWNS[S(48127)] = 5; COOLDOWNS[S(34433)] = 300
+k = reco(); check(k ~= "disp", "Shadowfiend running (cast just now): no Dispersion: " .. tostring(k))
+for key in pairs(M.lastCastAt) do M.lastCastAt[key] = nil end
+COOLDOWNS[S(34433)] = 3; k = reco(); check(k ~= "disp", "Shadowfiend back in 3 s: wait for it: " .. tostring(k))
+COOLDOWNS[S(34433)] = 200; PLAYER_MANA = 9000; k = reco(); check(k ~= "disp", "mana 30%: not yet: " .. tostring(k))
+PLAYER_MANA = 6000; COOLDOWNS[S(47585)] = 100; k = reco(); check(k ~= "disp", "Dispersion on cooldown: " .. tostring(k)); COOLDOWNS[S(47585)] = nil
+KNOWN[34433] = false; PLAYER_MANA = 6000; k = reco(); check(k == "disp", "no Shadowfiend learned: Dispersion: " .. tostring(k)); KNOWN = {}
+p.priDispMana = 10; k = reco(); check(k ~= "disp", "threshold 10%: " .. tostring(k)); p.priDispMana = 25
+-- Mind Flay: keep the channel until its 2nd tick
+priBase(); dots(15, 18, 20, 5)
+local now = GetTime()
+CHANNELS.player = { S(48156), now * 1000, now * 1000 + 3000 }
+k, n = reco(); check(k == "mf" and n == L("Gedankenschinden: 2. Tick abwarten"), "channeling Mind Flay, Mind Blast ready: wait for tick 2: " .. tostring(k) .. " " .. tostring(n))
+now = GetTime(); CHANNELS.player = { S(48156), (now - 2.2) * 1000, (now - 2.2) * 1000 + 3000 }
+k = reco(); check(k == "mb", "2 ticks done: Mind Blast: " .. tostring(k))
+now = GetTime(); CHANNELS.player = { S(48156), now * 1000, now * 1000 + 2500 }; dots(0.5, 18, 20, 5)
+k = reco(); check(k == "vt", "VT about to fall off before tick 2: switch: " .. tostring(k))
+CHANNELS = {}
+-- Mind Blast rule: T9 always, T10 4-piece without unless nobody else recovers mana; settings
+priBase(); dots(15, 18, 20, 5)
+k, n = reco(); check(k == "mb" and n:find(L("MB: mit"), 1, true), "no set: Mind Blast: " .. tostring(k) .. " " .. tostring(n))
+EQUIPPED[1], EQUIPPED[3], EQUIPPED[5], EQUIPPED[7] = link(48035), link(48029), link(48031), link(48033) -- T9 Velen's, 4 pieces
+FireEvent("UNIT_INVENTORY_CHANGED", "player"); k, n = reco(); check(k == "mb" and n:find(L("MB: mit (T9)"), 1, true), "T9: Mind Blast always: " .. tostring(k) .. " " .. tostring(n))
+p.priManaReg = true; k = reco(); check(k == "mb", "T9 with another recovery source: still Mind Blast: " .. tostring(k)); p.priManaReg = false
+EQUIPPED = {}; EQUIPPED[1], EQUIPPED[3], EQUIPPED[5] = link(51261), link(51264), link(51263) -- T10: 3 pieces
+FireEvent("UNIT_INVENTORY_CHANGED", "player"); p.priManaReg = true; k = reco(); check(k == "mb", "T10 with 3 pieces: no 4-piece bonus: Mind Blast: " .. tostring(k)); p.priManaReg = false
+EQUIPPED[7] = link(51262); FireEvent("UNIT_INVENTORY_CHANGED", "player")
+k, n = reco(); check(k == "mb" and n:find(L("MB: mit (T10, kein Rückgewinner)"), 1, true), "T10 4-piece, nobody else (default): Mind Blast stays: " .. tostring(k) .. " " .. tostring(n))
+p.priManaReg = true; k, n = reco(); check(k == "mf", "T10 4-piece, another mana source: no Mind Blast, Mind Flay: " .. tostring(k) .. " " .. tostring(n))
+p.priMindBlast = "always"; k = reco(); check(k == "mb", "setting always: " .. tostring(k))
+p.priMindBlast = "never"; p.priManaReg = false; k = reco(); check(k == "mf", "setting never: " .. tostring(k))
+p.priMindBlast = "auto"
+Slash("manareg an"); check(p.priManaReg == true, "/ch manareg an"); k = reco(); check(k == "mf", "after /ch manareg an: " .. tostring(k))
+Slash("manareg aus"); check(p.priManaReg == false, "/ch manareg aus"); k = reco(); check(k == "mb", "after /ch manareg aus: " .. tostring(k))
+Slash("mindblast nie"); k = reco(); check(k == "mf", "/ch mindblast nie: " .. tostring(k)); Slash("mindblast immer"); k = reco(); check(k == "mb", "/ch mindblast immer: " .. tostring(k)); Slash("mindblast auto")
+Slash("schatten"); check(OUT[#OUT]:find("T10", 1, true) ~= nil, "status shows the set pieces: " .. tostring(OUT[#OUT]))
+EQUIPPED = {}; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+-- AoE: Mind Sear instead of Mind Flay with 3 enemies fighting (combat log), or by setting
+priBase(); dots(15, 18, 20, 5); COOLDOWNS[S(48127)] = 5
+k = reco(); check(k == "mf", "single target: Mind Flay: " .. tostring(k))
+hitOther("GUID-m1"); hitMe("GUID-m2"); k = reco(); check(k == "mf", "two enemies: Mind Flay: " .. tostring(k))
+hitOther("GUID-m3"); k, n = reco(); check(k == "ms" and n:find(S(53023), 1, true), "three enemies: Mind Sear: " .. tostring(k) .. " " .. tostring(n))
+check(M.PriInfoText(M.PriState(GetTime()), ""):find("AoE", 1, true), "info line shows AoE")
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "UNIT_DIED", nil, nil, 0, "GUID-m3", "Mob", 0xa48); k = reco(); check(k == "mf", "one died: Mind Flay: " .. tostring(k))
+p.priAoeMode = "on"; k = reco(); check(k == "ms", "AoE on: Mind Sear: " .. tostring(k))
+Slash("aoe aus"); check(p.priAoeMode == "off", "/ch aoe aus"); hitOther("GUID-m3"); k = reco(); check(k == "mf", "AoE off: Mind Flay: " .. tostring(k))
+Slash("aoe an"); k = reco(); check(k == "ms", "/ch aoe an"); Slash("aoe auto"); check(p.priAoeMode == "auto", "/ch aoe auto")
+p.priAoeMode = "on"; MOVING = true; dots(15, 18, 20, 5); COOLDOWNS[S(48158)] = 8; k = reco(); check(k ~= "ms", "AoE while moving: no channel: " .. tostring(k)); MOVING = nil
+KNOWN[53023], KNOWN[48045] = false, false; k = reco(); check(k == "mf", "Mind Sear not learned: Mind Flay: " .. tostring(k)); KNOWN = {}
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(next(M.priTrack.hostile) == nil, "tracking reset after combat")
+-- cooldown button: on-use trinkets/gloves of its macro and the potion
+priBase(); dots(15, 18, 20, 5); COOLDOWNS[S(48127)] = 5
+k = reco(); check(k ~= "cd", "nothing on use: no cooldown glow: " .. tostring(k))
+EQUIPPED[13] = link(12345); ITEM_USE[12345] = "Use: bang"; invChanged()
+check(macro("cd"):find("/use 13", 1, true) and not macro("cd"):find("/use 14", 1, true), "macro uses the on-use trinket: " .. macro("cd"))
+k, n = reco(); check(k == "cd" and n == L("Schmuckstück bereit"), "trinket ready: cooldown button: " .. tostring(k) .. " " .. tostring(n))
+SLOT_COOLDOWNS[13] = 60; k = reco(); check(k ~= "cd", "trinket on cooldown: " .. tostring(k))
+SLOT_COOLDOWNS = {}; INCOMBAT = false; k = reco(); check(k ~= "cd", "out of combat: no cooldown glow: " .. tostring(k)); INCOMBAT = true
+EQUIPPED[10] = link(54321); ITEM_USE[54321] = "Use: gloves"; invChanged()
+check(macro("cd"):find("/use 10", 1, true), "gloves with a use effect join the macro")
+p.useGloves = false; invChanged(); check(not macro("cd"):find("/use 10", 1, true), "gloves option off: not in the macro"); p.useGloves = true
+-- no mana for anything: Hymn of Hope as a last resort
+priBase(); dots(15, 18, 20, 5); COOLDOWNS[S(48127)] = 5; COOLDOWNS[S(34433)] = 200; COOLDOWNS[S(47585)] = 100
+PLAYER_MANA = 1500; USABLE[S(48156)] = false; k, n = reco(); check(k == "hymn" and n:find("5", 1, true), "no mana, Dispersion and Fiend on cooldown: Hymn of Hope: " .. tostring(k) .. " " .. tostring(n))
+USABLE[S(64901)] = false; k = reco(); check(k == nil, "Hymn blocked in Shadowform: nothing: " .. tostring(k))
+USABLE = {}; PLAYER_MANA = 30000
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "PRI_ROTA OK"
+'''
+
+# Defensives, aggro (Fade), interrupt (Silence).
+PRI_DEF = r'''
+local p = MH.db.profile
+-- Dispersion below the health threshold
+priBase(); dots(15, 18, 20, 5)
+local k, n = reco(); check(k ~= "disp", "full health: " .. tostring(k))
+PLAYER_HP = 25; k, n = reco(); check(k == "disp" and st("disp") == "urgent" and n:find("25", 1, true), "health 25%: Dispersion, red: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_HP = 31; k = reco(); check(k ~= "disp", "health 31%: " .. tostring(k))
+p.priDispHP = 40; k = reco(); check(k == "disp", "threshold 40%: " .. tostring(k)); p.priDispHP = 30
+PLAYER_HP = 25; COOLDOWNS[S(47585)] = 100; k = reco(); check(k ~= "disp", "Dispersion on cooldown: " .. tostring(k)); COOLDOWNS = {}
+INCOMBAT = false; k = reco(); check(k ~= "disp", "out of combat: " .. tostring(k)); INCOMBAT = true
+p.priDef = false; k = reco(); check(k ~= "disp", "defensive hints off: " .. tostring(k)); p.priDef = true; PLAYER_HP = nil
+-- Power Word: Shield after damage, not with Weakened Soul or a shield up
+priBase(); dots(15, 18, 20, 5)
+k = reco(); check(k ~= "pws", "no damage: no shield: " .. tostring(k))
+hitMe("GUID-m1", 5); PLAYER_HP = 70; k, n = reco(); check(k == "pws" and n:find("70", 1, true), "damage taken, health 70% (< 75): shield: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_HP = 90; k = reco(); check(k ~= "pws", "health 90%, small hit: no shield: " .. tostring(k))
+hitMe("GUID-m1", 20); k, n = reco(); check(k == "pws" and n:find("25", 1, true), "burst 25% of max health in 4 s: shield: " .. tostring(k) .. " " .. tostring(n))
+DEBUFFS.player = { aura(6788, 12) }; k = reco(); check(k ~= "pws", "Weakened Soul: no shield: " .. tostring(k)); DEBUFFS.player = {}
+AURAS.player = { aura(15473), aura(48168), aura(48161), aura(48066, 20) }; k = reco(); check(k ~= "pws", "shield already up: " .. tostring(k))
+AURAS.player = { aura(15473), aura(48168), aura(48161) }
+COOLDOWNS[S(48066)] = 3; k = reco(); check(k ~= "pws", "shield on cooldown: " .. tostring(k)); COOLDOWNS = {}
+for i = 1, 40 do Tick(0.15) end; k = reco(); check(k ~= "pws", "damage left the 4 s window: " .. tostring(k))
+-- Aggro: Fade (group, scaled threat, boss units, status)
+priBase(); dots(15, 18, 20, 5); PARTY = 4; RAID = {}
+THREAT.target = { false, 1, 70, 60 }; k, n = reco(); check(k ~= "fade", "70% threat: no Fade: " .. tostring(k))
+THREAT.target = { false, 1, 86, 80 }; k, n = reco(); check(k == "fade" and st("fade") == "urgent" and n:find("86", 1, true) and n:find("Training Dummy", 1, true), "86% (>= 85): Fade, red: " .. tostring(k) .. " " .. tostring(n))
+check(M.PriInfoText(M.PriState(GetTime()), ""):find("86", 1, true), "info line shows the aggro percentage")
+THREAT.target = { false, 1, 97, 90 }; PLAYER_HP = 20; k = reco(); check(k == "disp", "Dispersion (health) comes before Fade: " .. tostring(k)); PLAYER_HP = nil
+k = reco(); check(k == "fade", "97%: Fade: " .. tostring(k))
+THREAT.target = { false, 0, 10, 10 }; k = reco(); check(k ~= "fade", "threat low again: " .. tostring(k))
+THREAT.target = { true, 3, 100, 100 }; k = reco(); check(k == "fade", "I tank (status 3, 100%): Fade: " .. tostring(k))
+THREAT.target = { false, 2, 50, 50 }; k = reco(); check(k == "fade", "status 2 at 50%: Fade: " .. tostring(k))
+THREAT.target = { false, 1, 40, 40 }; BOSSES.boss1 = { name = "Boss", hp = 100 }; THREAT.boss1 = { false, 1, 92, 90 }
+k, n = reco(); check(k == "fade" and n:find("Boss", 1, true), "boss unit at 92%: Fade names the boss: " .. tostring(k) .. " " .. tostring(n)); BOSSES = {}; THREAT = {}
+THREAT.target = { false, 1, 90, 90 }; COOLDOWNS[S(25429)] = 20; k = reco(); check(k ~= "fade", "Fade on cooldown: " .. tostring(k)); COOLDOWNS = {}
+p.priFadePct = 95; k = reco(); check(k ~= "fade", "threshold 95%: 90% is fine: " .. tostring(k))
+THREAT.target = { false, 1, 96, 90 }; k = reco(); check(k == "fade", "threshold 95%, at 96%: " .. tostring(k)); p.priFadePct = 85
+THREAT.target = { false, 1, 90, 90 }; p.priFade = false; k = reco(); check(k ~= "fade", "Fade hint off: " .. tostring(k)); p.priFade = true
+PARTY = 0; RAID = {}; k = reco(); check(k ~= "fade", "solo: no Fade: " .. tostring(k))
+PARTY = 4; INCOMBAT = false; k = reco(); check(k ~= "fade", "out of combat: " .. tostring(k)); INCOMBAT = true
+Slash("fade 95"); check(p.priFadePct == 95, "/ch fade 95"); k = reco(); check(k ~= "fade", "after /ch fade 95: " .. tostring(k)); Slash("fade 85")
+PARTY = 0; RAID = { ME, TANKY }
+-- Silence on interruptible casts: setting, bosses, not-interruptible, focus, range, cooldown
+priBase(); dots(15, 18, 20, 5)
+local ms = GetTime() * 1000
+CASTING.target = { "Heilung", ms - 500, ms + 3000 }
+k = reco(); check(k ~= "silence", "kick hint off by default: " .. tostring(k))
+p.priKick = true; k, n = reco(); check(k == "silence" and st("silence") == "urgent" and n:find("Heilung", 1, true), "target casts: Silence, red: " .. tostring(k) .. " " .. tostring(n))
+CASTING.target = { "Heilung", ms - 500, ms + 3000, true }; k = reco(); check(k ~= "silence", "notInterruptible: " .. tostring(k))
+CASTING.target = { "Heilung", ms - 500, ms + 3000, 1 }; k = reco(); check(k ~= "silence", "notInterruptible as a number: " .. tostring(k))
+CASTING.target = { "Heilung", ms - 500, ms + 3000, "x" }; k = reco(); check(k == "silence", "an odd 9th value is not trusted as 'immune': " .. tostring(k))
+CASTING.target = { "Heilung", GetTime() * 1000 - 500, GetTime() * 1000 + 100 }; k = reco(); check(k ~= "silence", "almost finished: " .. tostring(k))
+ms = GetTime() * 1000; CASTING.target = { "Heilung", ms - 500, ms + 3000 }
+BOSSES.boss1 = { name = "Boss", hp = 100, guid = TARGETGUID }; k = reco(); check(k ~= "silence", "bosses count as immune: " .. tostring(k)); BOSSES = {}
+LEVELS.target = -1; k = reco(); check(k ~= "silence", "level ?? counts as a boss: " .. tostring(k)); LEVELS = {}
+COOLDOWNS[S(15487)] = 30; k = reco(); check(k ~= "silence", "Silence on cooldown: " .. tostring(k)); COOLDOWNS = {}
+RANGE.target = 0; k = reco(); check(k ~= "silence", "out of range: " .. tostring(k)); RANGE = {}
+KNOWN[15487] = false; k = reco(); check(k ~= "silence", "talent missing: " .. tostring(k)); KNOWN = {}
+CASTING = {}; CHANNELS.target = { "Kanal", GetTime() * 1000 - 200, GetTime() * 1000 + 3000 }; k = reco(); check(k == "silence", "target channels: Silence: " .. tostring(k))
+CHANNELS.target = { "Kanal", GetTime() * 1000 - 200, GetTime() * 1000 + 3000, true }; k = reco(); check(k ~= "silence", "channel not interruptible: " .. tostring(k)); CHANNELS = {}
+FOCUS = { name = "Caster", hostile = true, guid = "GUID-focus" }; ms = GetTime() * 1000; CASTING.focus = { "Furcht", ms - 500, ms + 3000 }
+k, n = reco(); check(k == "silence" and n:find("Caster", 1, true), "the focus casts: Silence (Shift-click): " .. tostring(k) .. " " .. tostring(n))
+FOCUS.dead = true; k = reco(); check(k ~= "silence", "dead focus: " .. tostring(k)); FOCUS = nil; CASTING = {}
+INCOMBAT = false; CASTING.target = { "Heilung", GetTime() * 1000 - 500, GetTime() * 1000 + 3000 }; k = reco(); check(k ~= "silence", "out of combat: " .. tostring(k)); CASTING = {}
+Slash("kick aus"); check(p.priKick == false, "/ch kick aus"); Slash("kick an"); check(p.priKick == true, "/ch kick an"); Slash("kick")
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "PRI_DEF OK"
+'''
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
     ("PALADIN", "{ 5, 11, 55 }", (("retlogin", RETLOGIN), ("ret_rota", RET_ROTA))),
+    ("PRIEST", "{ 5, 8, 58 }", (("priest_login", PRIEST_LOGIN), ("pri_rota", PRICOMMON + PRI_ROTA), ("pri_def", PRICOMMON + PRI_DEF))),
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
 )
 
@@ -2202,7 +2571,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "OTHERCLASS", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "PRIEST_LOGIN", "PRI_ROTA OK", "PRI_DEF OK", "OTHERCLASS", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 

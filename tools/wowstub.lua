@@ -75,6 +75,32 @@ local SPELLS = {
   [66331]={"Pf\195\164hlen","Impale"}, [67477]={"Pf\195\164hlen","Impale"}, [69409]={"Seelenernter","Soul Reaper"},
   [72737]={"Raserei","Frenzy"}, [69166]={"Eingeatmete Seuche","Inhaled Blight"}, [66330]={"Wankendes Stampfen","Staggering Stomp"},
 }
+-- Priest (shadow): every rank shares the name, like the client; cast = cast time in ms (7th value)
+do
+  local R = {
+    { "Schattengestalt", "Shadowform", { 15473 } },
+    { "Inneres Feuer", "Inner Fire", { 48168, 48040, 25431, 10952, 10951, 1006, 602, 7128, 588 } },
+    { "Machtwort: Seelenst\195\164rke", "Power Word: Fortitude", { 48161, 25389, 10938, 10937, 2791, 1245, 1244, 1243 } },
+    { "Gebet der Seelenst\195\164rke", "Prayer of Fortitude", { 48162, 25392, 21564, 21562 } },
+    { "Vampirumarmung", "Vampiric Embrace", { 15286 } },
+    { "Schattengeist", "Shadowfiend", { 34433 } },
+    { "Vampirber\195\188hrung", "Vampiric Touch", { 48160, 48159, 34917, 34916, 34914 }, 1500 },
+    { "Schattenwort: Schmerz", "Shadow Word: Pain", { 48125, 48124, 25368, 25367, 10894, 10893, 10892, 2767, 992, 970, 594, 589 } },
+    { "Verschlingende Seuche", "Devouring Plague", { 48300, 48299, 25467, 19280, 19279, 19278, 19277, 19276, 2944 } },
+    { "Gedankenschlag", "Mind Blast", { 48127, 48126, 25375, 25372, 10947, 10946, 10945, 8106, 8105, 8104, 8103, 8102, 8092 }, 1500 },
+    { "Schattenwort: Tod", "Shadow Word: Death", { 48158, 48157, 32996, 32379 } },
+    { "Gedankenschinden", "Mind Flay", { 48156, 48155, 25387, 18807, 17314, 17313, 17312, 17311, 15407 } },
+    { "Gedankenbrand", "Mind Sear", { 53023, 48045 } },
+    { "Dispersion", "Dispersion", { 47585 } },
+    { "Machtwort: Schild", "Power Word: Shield", { 48066, 48065, 25218, 25217, 10901, 10900, 10899, 10898, 6066, 6065, 3747, 600, 592, 17 } },
+    { "Verblassen", "Fade", { 25429, 10942, 10941, 9592, 9579, 9578, 586 } },
+    { "Stille", "Silence", { 15487 } },
+    { "Hymne der Hoffnung", "Hymn of Hope", { 64901 } },
+    { "Gesch\195\164chte Seele", "Weakened Soul", { 6788 } },
+    { "Schattenwebung", "Shadow Weaving", { 15258, 15257, 15331, 15332 } },
+  }
+  for _, e in ipairs(R) do for _, id in ipairs(e[3]) do SPELLS[id] = { e[1], e[2], cast = e[4] } end end
+end
 function GetLocale() return LOCALE end
 function GetSpellInfo(x)
   if type(x) == "number" then
@@ -269,9 +295,15 @@ end
 CASTING = {}
 function UnitCastingInfo(u)
   local c = CASTING[u]
-  if c then return c[1], nil, c[1], "icon", c[2], c[3], false, 1, false end
+  if c then return c[1], nil, c[1], "icon", c[2], c[3], false, 1, c[4] or false end
 end
-function UnitChannelInfo(u) if u == "player" then return CHANNEL end end
+-- CHANNELS[unit] = { name, startMS, endMS, notInterruptible }; the old CHANNEL (a single value) stays for the player
+CHANNELS = {}
+function UnitChannelInfo(u)
+  local c = CHANNELS[u]
+  if c then return c[1], nil, c[1], "icon", c[2], c[3], false, c[4] or false end
+  if u == "player" then return CHANNEL end
+end
 -- THREAT[unit] = { isTanking, status, scaledPercent, rawPercent } on that mob (default: low threat)
 THREAT = {}
 function UnitDetailedThreatSituation(u, mob)
@@ -290,7 +322,13 @@ function GetInstanceDifficulty() return INSTANCE and INSTANCE.difficulty or 1 en
 function GetUnitSpeed() return MOVING and 7 or 0 end
 function InCombatLockdown() return INCOMBAT and true or false end
 function GetNumRaidMembers() return #RAID end
-function GetNumPartyMembers() return 0 end
+PARTY = 0 -- group members besides the player (tests set it)
+function GetNumPartyMembers() return PARTY end
+-- unit level (-1 = ??) and classification: LEVELS[unit], CLASSIFICATION[unit]
+LEVELS, CLASSIFICATION = {}, {}
+function UnitLevel(u) return LEVELS[u] or 80 end
+function UnitClassification(u) return CLASSIFICATION[u] or "normal" end
+function GetNetStats() return 0, 0, 100, 100 end
 
 -- inspection: NotifyInspect remembers the unit; the test fires INSPECT_TALENT_READY itself
 INSPECT_PENDING = false
