@@ -90,7 +90,7 @@ do
     { "Gedankenschlag", "Mind Blast", { 48127, 48126, 25375, 25372, 10947, 10946, 10945, 8106, 8105, 8104, 8103, 8102, 8092 }, 1500 },
     { "Schattenwort: Tod", "Shadow Word: Death", { 48158, 48157, 32996, 32379 } },
     { "Gedankenschinden", "Mind Flay", { 48156, 48155, 25387, 18807, 17314, 17313, 17312, 17311, 15407 } },
-    { "Gedankenbrand", "Mind Sear", { 53023, 48045 } },
+    { "Gedankenexplosion", "Mind Sear", { 53023, 48045 } },
     { "Dispersion", "Dispersion", { 47585 } },
     { "Machtwort: Schild", "Power Word: Shield", { 48066, 48065, 25218, 25217, 10901, 10900, 10899, 10898, 6066, 6065, 3747, 600, 592, 17 } },
     { "Verblassen", "Fade", { 25429, 10942, 10941, 9592, 9579, 9578, 586 } },

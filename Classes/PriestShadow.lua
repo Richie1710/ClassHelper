@@ -79,7 +79,7 @@ DEF.priKick = false          -- Silence on interruptible casts
 E["Schatten: Rotation"] = "Shadow: rotation"
 E["Schatten: Verteidigung und Aggro"] = "Shadow: defensives and aggro"
 E["AoE-Modus"] = "AoE mode"
-E["Automatisch: Gedankenbrand statt Gedankenschinden, wenn mindestens so viele Gegner im Kampf sind (gezählt über das Kampflog: Gegner, die einen Spieler treffen)."] =
+E["Automatisch: Gedankenexplosion statt Gedankenschinden, wenn mindestens so viele Gegner im Kampf sind (gezählt über das Kampflog: Gegner, die einen Spieler treffen)."] =
     "Automatic: Mind Sear instead of Mind Flay when at least this many enemies are fighting (counted from the combat log: enemies hitting a player)."
 E["automatisch"] = "automatic"
 E["Gegner für den automatischen AoE-Modus"] = "Enemies for automatic AoE mode"
@@ -154,7 +154,7 @@ E["ClassHelper: Gedankenschlag = %s"] = "ClassHelper: Mind Blast = %s"
 E["ClassHelper: Anderer Mana-Rückgewinner %s"] = "ClassHelper: Other mana recovery %s"
 E["ClassHelper: Verblassen ab %d%% Bedrohung"] = "ClassHelper: Fade from %d%% threat"
 E["ClassHelper: Stille-Hinweis %s"] = "ClassHelper: Silence hint %s"
-E["/ch aoe auto|an|aus - AoE-Modus der Schattenrota (Gedankenbrand)"] = "/ch aoe auto|on|off - AoE mode of the shadow rotation (Mind Sear)"
+E["/ch aoe auto|an|aus - AoE-Modus der Schattenrota (Gedankenexplosion)"] = "/ch aoe auto|on|off - AoE mode of the shadow rotation (Mind Sear)"
 E["/ch mindblast auto|immer|nie - Gedankenschlag (auto: T9 immer, T10 ohne außer kein anderer Mana-Rückgewinner)"] =
     "/ch mindblast auto|always|never - Mind Blast (auto: T9 always, T10 without unless nobody else recovers mana)"
 E["/ch manareg an|aus - ein anderer Mana-Rückgewinner ist in der Gruppe"] = "/ch manareg on|off - another mana recovery source is in the group"
@@ -706,7 +706,7 @@ end
 M.CLASS_OPTIONS.priestShadow = { type = "group", name = LF("Schatten: Rotation"), order = 2.1, hidden = hidden,
     get = function(info) return M.cfg[info[#info]] end, set = function(info, v) M.cfg[info[#info]] = v end, args = {
     priAoeMode = { type = "select", name = LF("AoE-Modus"), order = 1,
-        desc = LF("Automatisch: Gedankenbrand statt Gedankenschinden, wenn mindestens so viele Gegner im Kampf sind (gezählt über das Kampflog: Gegner, die einen Spieler treffen)."),
+        desc = LF("Automatisch: Gedankenexplosion statt Gedankenschinden, wenn mindestens so viele Gegner im Kampf sind (gezählt über das Kampflog: Gegner, die einen Spieler treffen)."),
         values = function() return { auto = L("automatisch"), on = L("AN"), off = L("AUS") } end },
     priAoeCount = { type = "range", name = LF("Gegner für den automatischen AoE-Modus"), order = 2, min = 2, max = 8, step = 1,
         disabled = function() return M.cfg.priAoeMode ~= "auto" end },
@@ -778,7 +778,7 @@ function M.PriShadowSlash(cmd, a)
         elseif a == "" then cfg.priAoeMode = (cfg.priAoeMode == "on") and "off" or "on"
         else unknown = true end
         print(string.format(L("ClassHelper: AoE-Modus: %s"), AoeText()))
-        if unknown then print(L("/ch aoe auto|an|aus - AoE-Modus der Schattenrota (Gedankenbrand)")) end
+        if unknown then print(L("/ch aoe auto|an|aus - AoE-Modus der Schattenrota (Gedankenexplosion)")) end
         return true
     elseif cmd == "mindblast" or cmd == "gedankenschlag" or cmd == "mb" then
         local v = ({ auto = "auto", immer = "always", always = "always", nie = "never", never = "never" })[a]
@@ -813,7 +813,7 @@ function M.PriShadowSlash(cmd, a)
 end
 
 function M.PriShadowSlashHelp()
-    print(L("/ch aoe auto|an|aus - AoE-Modus der Schattenrota (Gedankenbrand)"))
+    print(L("/ch aoe auto|an|aus - AoE-Modus der Schattenrota (Gedankenexplosion)"))
     print(L("/ch mindblast auto|immer|nie - Gedankenschlag (auto: T9 immer, T10 ohne außer kein anderer Mana-Rückgewinner)"))
     print(L("/ch manareg an|aus - ein anderer Mana-Rückgewinner ist in der Gruppe"))
     print(L("/ch fade 50-100 - Verblassen ab dieser Bedrohung (%)"))
