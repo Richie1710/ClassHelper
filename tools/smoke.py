@@ -4203,6 +4203,307 @@ check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "UNHOLY_AOE OK"
 '''
 
+# ---------------------------------------------------------------------------------------------
+# Hunter: base module (HUNTER_LOGIN), shared state (HUNCOMMON) and one block per spec. Each spec
+# block (BM / MM / SV, between its BEGIN and END marker) belongs to that spec alone: its scenario
+# strings and its *_PARTS tuple, which CLASS_RUNS runs after the login of the matching talents.
+# Hunter output lines start with "HUN" (printed without touching PREFIXES).
+# ---------------------------------------------------------------------------------------------
+HUN_SPECS_LUA = '{ "bm", "mm", "sv" }'
+
+# Login with Beast Mastery talents: buttons, macros, spec interface, buff bar, options, defaults,
+# mode switching (talents, fixed mode, in combat), slash commands, events.
+HUNTER_LOGIN = r'''
+upd()
+check(M.CLASS == "HUNTER" and M.classMod == M.Hun and M.activeRota == "bm", "BM hunter at login: " .. tostring(M.activeRota))
+checkNoMage("hunter")
+check(ClassHelperFrame.__shown, "hunter bar shown")
+check(FRAMES.ClassHelperButton_seal == nil and FRAMES.ClassHelperButton_mangle == nil and FRAMES.ClassHelperButton_vt == nil, "no paladin, druid or priest buttons")
+-- spec interface: one table per spec, own button keys with the spec prefix, every bar key has a button
+for _, k in ipairs(''' + HUN_SPECS_LUA + r''') do
+  local spec = M.HunSpec[k]
+  check(type(spec) == "table" and spec.key == k, "spec table: " .. k)
+  check(spec.Reco == nil or type(spec.Reco) == "function", "spec Reco: " .. k)
+  for _, d in ipairs(spec.buttons or {}) do
+    check(type(d[1]) == "string" and d[1]:sub(1, #k + 1) == k .. "_", "spec button key has the prefix " .. k .. "_: " .. tostring(d[1]))
+    check(FRAMES["ClassHelperButton_" .. d[1]] ~= nil, "spec button created: " .. d[1])
+  end
+  check(#M.ROTA_SETS[k] > 0, "bar set not empty: " .. k)
+  for _, key in ipairs(M.ROTA_SETS[k]) do check(FRAMES["ClassHelperButton_" .. key] ~= nil, "set key has a button: " .. k .. "/" .. key) end
+  if spec.BuffList then
+    for _, data in ipairs(spec.BuffList()) do check(data.key:sub(1, #k + 5) == "hun_" .. k .. "_", "spec buff key prefix: " .. data.key) end
+  end
+  check(M.CLASS_OPTIONS["hunter_" .. k] ~= nil, "option group for the spec: " .. k)
+  check(M.POTION_BY_ROTA[k] == "speed", "potion: Speed for " .. k)
+end
+local inBm = {}
+for _, key in ipairs(M.ROTA_SETS.bm) do inBm[key] = true; check(shown(key), "bm button shown: " .. key) end
+for _, k in ipairs({ "mm", "sv" }) do
+  for _, key in ipairs(M.ROTA_SETS[k]) do if not inBm[key] then check(not shown(key), "other spec's button hidden: " .. key) end end
+end
+-- shared buttons: fixed macros, names from GetSpellInfo
+for _, key in ipairs({ "auto", "mark", "steady", "serpent", "arcane", "multi", "aimed", "kill", "kc", "volley", "etrap", "rf", "md", "fd", "raptor", "pot" }) do
+  check(FRAMES["ClassHelperButton_" .. key] ~= nil, "shared button exists: " .. key)
+end
+check(macro("auto") == "#showtooltip " .. S(75) .. "\n/cast [@target,harm,nodead] !" .. S(75), "Auto Shot never toggles off: " .. macro("auto"))
+check(macro("mark") == "#showtooltip " .. S(53338) .. "\n/cast [@target,harm,nodead] " .. S(53338), "Hunter's Mark macro: " .. macro("mark"))
+check(macro("md"):find("/cast [@focus,help,nodead][@pet,exists,nodead] " .. S(34477), 1, true), "Misdirection: friendly focus, else pet: " .. macro("md"))
+check(macro("rf") == "#showtooltip " .. S(3045) .. "\n/cast " .. S(3045), "Rapid Fire macro: " .. macro("rf"))
+check(macro("pot") == "#showtooltip\n/use item:40211", "potion button: Potion of Speed: " .. macro("pot"))
+check(macro("steady"):find(S(49052), 1, true) and macro("kill"):find(S(61006), 1, true) and macro("kc"):find("/cast " .. S(34026), 1, true), "shot macros")
+EQUIPPED[13] = "|Hitem:50353|h[x]|h"; ITEM_USE[50353] = "Use"; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+check(macro("rf") == "#showtooltip " .. S(3045) .. "\n/cast " .. S(3045) .. "\n/use 13", "Rapid Fire with the on-use trinket: " .. macro("rf"))
+EQUIPPED[13], ITEM_USE = nil, {}; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+-- buff bar
+local B = function(k) return FRAMES["ClassHelperBuff_" .. k] end
+for _, k in ipairs({ "hun_aspect", "hun_pet", "hun_ammo", "flask", "food" }) do check(buffShown(k), "hunter buff entry shown: " .. k) end
+check(isRed(B("hun_aspect")) and isRed(B("hun_pet")), "no aspect, no pet: red")
+check(isGreen(B("hun_ammo")), "1000 ammo: green")
+check(B("hun_aspect").__attr.macrotext == "/cast [mod:shift] !" .. S(34074) .. "; !" .. S(61847), "aspect: Dragonhawk, Shift = Viper: " .. tostring(B("hun_aspect").__attr.macrotext))
+check(B("hun_pet").__attr.macrotext == "/cast [@pet,dead] " .. S(982) .. "; [nopet] " .. S(883) .. "; [@pet] " .. S(48990), "pet entry: revive, call or mend: " .. tostring(B("hun_pet").__attr.macrotext))
+for _, k in ipairs({ "hun_aspect", "hun_pet", "hun_ammo" }) do B(k).__scripts.OnEnter(B(k)) end
+-- options
+local o = opts()
+check(o.args.hunter.hidden() == false, "hunter option group shown")
+check(o.args.paladin.hidden() == true and o.args.priest.hidden() == true and o.args.deathknight.hidden() == true, "other classes' groups hidden")
+for _, k in ipairs(''' + HUN_SPECS_LUA + r''') do
+  local g = o.args["hunter_" .. k]
+  check(g ~= nil and type(g.name()) == "string", "spec group name: " .. k)
+  check(g.hidden() == (next(g.args) == nil), "spec group hidden while empty: " .. k)
+end
+for gname, g in pairs(o.args) do
+  if gname == "hunter" or gname:find("^hunter_") then
+    for k, a in pairs(g.args) do
+      if type(a.name) == "function" then check(type(a.name()) == "string", "option name text: " .. k) end
+      if type(a.desc) == "function" then check(type(a.desc()) == "string", "option desc text: " .. k) end
+      if a.values then check(type(a.values()) == "table", "option values: " .. k) end
+    end
+  end
+end
+local p = MH.db.profile
+check(p.hunRotationMode == "auto" and p.hunViperStart == 10 and p.hunViperStop == 30 and p.hunAmmoLow == 300, "hunter defaults")
+-- mode by talents, fixed mode, switch in combat
+PLAYER_TALENTS = { 7, 57, 7 }; FireEvent("PLAYER_TALENT_UPDATE"); upd(); check(M.activeRota == "mm", "MM talents: mm")
+PLAYER_TALENTS = { 5, 15, 51 }; FireEvent("PLAYER_TALENT_UPDATE"); upd(); check(M.activeRota == "sv", "SV talents: sv")
+PLAYER_TALENTS = { 0, 0, 0 }; FireEvent("PLAYER_TALENT_UPDATE"); upd(); check(M.activeRota == "bm", "no talents: bm")
+PLAYER_TALENTS = { 51, 15, 5 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+Slash("rota treff"); upd(); check(p.hunRotationMode == "mm" and M.activeRota == "mm", "/ch rota treff: fixed mm")
+Slash("rota sv"); upd(); check(p.hunRotationMode == "sv" and M.activeRota == "sv", "/ch rota sv")
+Slash("rota tier"); upd(); check(M.activeRota == "bm", "/ch rota tier")
+Slash("rota auto"); upd(); check(p.hunRotationMode == "auto" and M.activeRota == "bm", "/ch rota auto: by talents")
+o.args.hunter.args.hunRotationMode.set(nil, "mm"); upd(); check(M.activeRota == "mm", "option: fixed mm")
+o.args.hunter.args.hunRotationMode.set(nil, "auto"); upd(); check(M.activeRota == "bm", "option: auto")
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+PLAYER_TALENTS = { 5, 15, 51 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "bm" and M.rotaPending, "respec in combat: switch pending")
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "sv", "after combat: sv")
+PLAYER_TALENTS = { 51, 15, 5 }; FireEvent("PLAYER_TALENT_UPDATE"); upd(); check(M.activeRota == "bm", "BM again")
+-- slash commands
+local before = #OUT
+for _, cmd in ipairs({ "help", "rota", "rota xyz", "jaeger", "hunter", "j\195\164ger", "config" }) do Slash(cmd) end
+check(#OUT > before + 8, "hunter slash commands print")
+check(p.hunRotationMode == "auto", "/ch rota xyz changes nothing")
+local b2 = #OUT; Slash("j\195\164ger"); check(#OUT >= b2 + 5, "/ch jaeger with umlaut: status")
+Slash("rota \195\188berleben"); upd(); check(M.activeRota == "sv", "/ch rota ueberleben with umlaut"); Slash("rota auto"); upd()
+-- every event of the dispatcher runs without errors (the spec gets it too)
+local got = {}
+local spec = M.HunSpec.bm
+local oldOnEvent = spec.OnEvent
+spec.OnEvent = function(e) got[e] = true end
+for _, e in ipairs(M.Hun.EVENTS) do check(type(M.Hun[e]) == "function", "dispatcher for " .. e) end
+FireEvent("UNIT_PET", "player"); FireEvent("UNIT_HAPPINESS", "pet"); FireEvent("UI_ERROR_MESSAGE", "x")
+FireEvent("START_AUTOREPEAT_SPELL"); FireEvent("STOP_AUTOREPEAT_SPELL"); FireEvent("UNIT_SPELLCAST_START", "player", S(49052))
+FireEvent("UNIT_SPELLCAST_STOP", "player", S(49052)); FireEvent("PLAYER_TARGET_CHANGED"); FireEvent("UNIT_AURA", "target")
+check(got.UNIT_PET and got.UNIT_HAPPINESS and got.START_AUTOREPEAT_SPELL and got.UNIT_SPELLCAST_START and got.PLAYER_TARGET_CHANGED and got.UNIT_AURA, "active spec's OnEvent gets the events")
+spec.OnEvent = oldOnEvent
+-- debug line
+p.debugMode = true; upd(); check(M.KR.debugInfo.__text:find("DBG reco=", 1, true) and M.KR.debugInfo.__text:find("aspect=", 1, true), "debug line: " .. tostring(M.KR.debugInfo.__text)); p.debugMode = false
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "HUNTER_LOGIN OK"
+'''
+
+# Shared helpers for the spec scenarios plus the checks of the shared state (run once per spec run):
+# aspect + Viper hysteresis, Hunter's Mark (not twice), pet dead / missing / unhappy, the Auto Shot
+# clock from UNIT_SPELLCAST_SUCCEEDED and from RANGE_DAMAGE, range ("too close"), ammo, GCD, the
+# recommendation hook. Ends in hunBase() (out of combat, pet out, Dragonhawk-less, full mana).
+HUNCOMMON = r'''
+ME = { name = "Kahuchan", class = "HUNTER" }
+TANKY = { name = "Tanky", class = "WARRIOR" }
+function hunState() return M.HunState(GetTime()) end
+function st(k) local b = FRAMES["ClassHelperButton_" .. k]; return b and b.state end
+function B(k) return FRAMES["ClassHelperBuff_" .. k] end
+function aura(id, left, count, caster) return { S(id), count or 0, GetTime() + (left or 100), id, caster or "player" } end
+function has(s, sub) return s ~= nil and s:find(sub, 1, true) ~= nil end
+function reco() upd(); return M.hunReco, M.hunNote or "" end
+function endCombat() INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd() end
+function startCombat() INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED"); upd() end
+function hunBase()
+  if INCOMBAT then endCombat() end
+  NOTARGET, TARGET_DEAD, TARGET_FRIENDLY, TARGET_HP, TARGET_YARDS, MOVING = nil, nil, nil, 100, nil, nil
+  AURAS.player, AURAS.pet, DEBUFFS.target = {}, {}, {}
+  COOLDOWNS, COOLDOWN_DURATION, USABLE, KNOWN, SPELL_RANGE, RANGE, CASTING = {}, {}, {}, {}, {}, {}, {}
+  PET, PET_DEAD, PET_HP, PET_HAPPINESS, PET_FOCUS, PET_TARGET = true, nil, 100, 3, 100, true
+  AMMO, RANGED_SPEED, PLAYER_MANA, PLAYER_MANA_MAX = 1000, 2.0, 30000, 30000
+  StopAutoShot()
+  M.hun.petDead, M.hun.tooCloseAt, M.hunAuto.last = false, -100, nil
+  FireEvent("UNIT_PET", "player"); FireEvent("PLAYER_TARGET_CHANGED"); FireEvent("UNIT_AURA", "player"); upd()
+end
+
+local function near(a, b) return a ~= nil and math.abs(a - b) < 0.01 end
+hunBase()
+local St
+-- aspect: none -> Dragonhawk wanted; Viper below 10 %, kept until 30 %
+St = hunState(); check(St.aspect == nil and St.aspectWanted == "dragonhawk" and not St.aspectOK, "no aspect: Dragonhawk wanted")
+AURAS.player = { aura(61847) }; FireEvent("UNIT_AURA", "player"); upd(); St = hunState()
+check(St.aspect == "dragonhawk" and St.aspectOK and isGreen(B("hun_aspect")), "Dragonhawk up: ok, green")
+PLAYER_MANA = 2700; upd(); St = hunState()
+check(St.aspectWanted == "viper" and not St.aspectOK and isYellow(B("hun_aspect")), "9 % mana: Viper wanted, Dragonhawk yellow")
+check(B("hun_aspect").__attr.macrotext == "/cast [mod:shift] !" .. S(61847) .. "; !" .. S(34074), "Viper wanted: click Viper, Shift Dragonhawk: " .. tostring(B("hun_aspect").__attr.macrotext))
+AURAS.player = { aura(34074) }; PLAYER_MANA = 6000; upd(); St = hunState()
+check(St.aspect == "viper" and St.aspectWanted == "viper" and isGreen(B("hun_aspect")), "Viper at 20 %: stays (hysteresis)")
+PLAYER_MANA = 9300; upd(); St = hunState(); check(St.aspectWanted == "dragonhawk" and isYellow(B("hun_aspect")), "Viper at 31 %: back to Dragonhawk")
+AURAS.player = { aura(61847) }; PLAYER_MANA = 6000; upd(); St = hunState(); check(St.aspectWanted == "dragonhawk", "Dragonhawk at 20 %: no Viper yet")
+MH.db.profile.hunViperStart = 25; St = hunState(); check(St.aspectWanted == "viper", "setting: Viper below 25 %"); MH.db.profile.hunViperStart = 10
+KNOWN[61847], KNOWN[61846] = false, false; PLAYER_MANA = 30000; St = hunState(); check(St.aspectWanted == "hawk", "Dragonhawk not learned: Hawk")
+AURAS.player = { aura(25296) }; FireEvent("UNIT_AURA", "player"); St = hunState(); check(St.aspect == "hawk" and St.aspectOK, "Hawk by a lower rank"); KNOWN = {}
+AURAS.player = { aura(5118) }; upd(); St = hunState(); check(St.aspect == "cheetah" and not St.aspectWarn and isYellow(B("hun_aspect")), "Cheetah out of combat: yellow, no warning")
+startCombat(); St = hunState(); check(St.aspectWarn and isRed(B("hun_aspect")), "Cheetah in combat: warning, red")
+AURAS.player = { aura(13159) }; FireEvent("UNIT_AURA", "player"); St = hunState(); check(St.aspectWarn, "Pack in combat: warning"); endCombat()
+AURAS.player = {}; FireEvent("UNIT_AURA", "player")
+-- Hunter's Mark: wanted once, never twice; another hunter's counts
+St = hunState(); check(St.markWanted and not St.markUp, "target without a mark: wanted")
+DEBUFFS.target = { aura(53338, 200, 0, "raid2") }; FireEvent("UNIT_AURA", "target"); St = hunState()
+check(St.markUp and not St.markMine and not St.markWanted, "another hunter's mark: not wanted")
+DEBUFFS.target = { aura(14325, 200) }; FireEvent("UNIT_AURA", "target"); St = hunState()
+check(St.markUp and St.markMine and near(St.markRemain, 200), "my mark (lower rank): up, mine")
+DEBUFFS.target = {}; FireEvent("UNIT_AURA", "target"); FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(53338), "", 1); St = hunState()
+check(not St.markWanted, "mark just cast, debuff not there yet: not again")
+Tick(1.6); St = hunState(); check(St.markWanted, "1.5 s later without the debuff: wanted again")
+NOTARGET = true; St = hunState(); check(not St.markWanted and not St.markUp, "no target: no mark"); NOTARGET = nil
+-- pet: missing, dead (also after it despawned), unhappy, low health, target, focus
+PET = false; FireEvent("UNIT_PET", "player"); upd(); St = hunState()
+check(not St.pet and not St.petExists and not St.petDead and isRed(B("hun_pet")), "no pet: red")
+PET = true; PET_DEAD = true; FireEvent("UNIT_PET", "player"); upd(); St = hunState()
+check(St.petDead and not St.pet and isRed(B("hun_pet")), "dead pet: red")
+PET = false; FireEvent("UNIT_PET", "player"); upd(); St = hunState()
+check(St.petDead and B("hun_pet").__attr.macrotext == "/cast " .. S(982), "dead pet despawned: still dead, click revives: " .. tostring(B("hun_pet").__attr.macrotext))
+check(has(M.hunNote, M.L("Tier tot - wiederbeleben")), "note: pet dead: " .. tostring(M.hunNote))
+FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", S(982), "", 1); St = hunState(); check(not St.petDead, "Revive Pet cast: no longer dead")
+FireEvent("UI_ERROR_MESSAGE", ERR_PET_SPELL_DEAD); St = hunState(); check(St.petDead, "error 'pet is dead': dead")
+PET_DEAD = nil; PET = true; FireEvent("UNIT_PET", "player"); upd(); St = hunState()
+check(St.pet and not St.petDead and St.petHappy == 3 and near(St.petHpPct, 100) and isGreen(B("hun_pet")), "pet out, happy: green")
+check(B("hun_pet").__attr.macrotext:find("[nopet] " .. S(883), 1, true), "pet alive again: normal macro")
+PET = false; CombatLog("UNIT_DIED", nil, nil, "GUID-pet", "Wolf"); St = hunState(); check(St.petDead, "combat log: my pet died")
+PET = true; FireEvent("UNIT_PET", "player"); St = hunState(); check(St.pet and not St.petDead, "pet back")
+PET_HAPPINESS = 2; upd(); St = hunState(); check(St.petHappy == 2 and isYellow(B("hun_pet")), "content pet: yellow")
+PET_HAPPINESS = 1; upd(); check(isRed(B("hun_pet")), "unhappy pet: red")
+PET_HAPPINESS, PET_HP = 3, 40; upd(); St = hunState(); check(near(St.petHpPct, 40) and isYellow(B("hun_pet")), "pet at 40 %: yellow"); PET_HP = 100
+PET_TARGET = true; St = hunState(); check(St.petOnTarget, "pet attacks my target")
+PET_TARGET = "Other Mob"; St = hunState(); check(not St.petOnTarget, "pet on another mob")
+PET_TARGET = nil; St = hunState(); check(not St.petOnTarget, "pet idle"); PET_TARGET = true
+PET_FOCUS = 35; St = hunState(); check(St.petFocus == 35 and St.petFocusMax == 100, "pet focus"); PET_FOCUS = 100
+-- Auto Shot clock: active flag, last shot from UNIT_SPELLCAST_SUCCEEDED and from RANGE_DAMAGE, speed
+St = hunState(); check(not St.autoOn and St.autoNext == nil, "Auto Shot off: no clock")
+StartAutoShot(); St = hunState(); check(St.autoOn and St.autoNext == nil, "Auto Shot on, no shot seen: unknown")
+AutoShotCast(); St = hunState(); check(near(St.autoLast, GetTime()) and near(St.autoNext, 2.0) and near(St.autoSpeed, 2.0), "shot seen (cast event): next in 2.0 s")
+local n = M.hunAuto.count; AutoShotLog(); check(M.hunAuto.count == n and M.hunAuto.src == "cast", "the same shot in the combat log is not counted twice")
+Tick(0.5); St = hunState(); check(near(St.autoNext, 1.5) and near(St.autoSince, 0.5), "0.5 s later: 1.5 s left")
+Tick(2); St = hunState(); check(near(St.autoNext, 0), "overdue: due now")
+AutoShotLog(); St = hunState(); check(near(St.autoLast, GetTime()) and M.hunAuto.src == "log", "RANGE_DAMAGE of spell 75: shot seen (combat log)")
+Tick(1); AutoShotLog("RANGE_MISSED"); check(near(M.hunAuto.last, GetTime()), "RANGE_MISSED counts too")
+Tick(1); local last = M.hunAuto.last
+CombatLog("RANGE_DAMAGE", "GUID-Other", "Other", UnitGUID("target"), "Dummy", 75, S(75), 1, 500, 0, 1)
+CombatLog("SPELL_CAST_START", "GUID-player", "Kahuchan", nil, nil, 49052, S(49052), 1)
+AutoShotLog("RANGE_DAMAGE", 49052)
+check(M.hunAuto.last == last, "other hunter's shot, Steady Shot cast start, other spell: no Auto Shot")
+RANGED_SPEED = 1.5; AutoShotCast(); St = hunState(); check(near(St.autoNext, 1.5), "faster weapon/haste: 1.5 s")
+StopAutoShot(); St = hunState(); check(not St.autoOn and St.autoNext == nil, "Auto Shot stopped"); RANGED_SPEED = 2.0
+-- range: too close = out of Auto Shot range and in melee range / within 10 yd / client error
+St = hunState(); check(St.inRange and not St.tooClose, "in range")
+SPELL_RANGE[S(75)] = 0; St = hunState(); check(not St.inRange and St.tooClose, "out of Auto Shot range, Raptor Strike in range: too close")
+upd(); check(has(M.hunNote, M.L("Zu nah - Abstand nehmen")), "note: too close: " .. tostring(M.hunNote))
+SPELL_RANGE[S(48996)] = 0; St = hunState(); check(not St.inRange and not St.tooClose, "out of both ranges: too far")
+upd(); check(has(M.hunNote, M.L("Au\195\159er Reichweite")), "note: out of range: " .. tostring(M.hunNote))
+TARGET_YARDS = 8; St = hunState(); check(St.tooClose, "within 10 yd: too close")
+SPELL_RANGE, TARGET_YARDS = {}, nil
+FireEvent("UI_ERROR_MESSAGE", SPELL_FAILED_TOO_CLOSE); St = hunState(); check(St.tooClose and not St.inRange, "error 'too close': too close")
+Tick(2.5); St = hunState(); check(not St.tooClose, "2 s later: forgotten")
+-- ammo
+AMMO = 0; upd(); St = hunState(); check(St.ammoEmpty and isRed(B("hun_ammo")) and has(M.hunNote, M.L("Keine Munition")), "no ammo: red, note")
+AMMO = 100; upd(); St = hunState(); check(St.ammoLow and not St.ammoEmpty and isYellow(B("hun_ammo")), "100 ammo: low, yellow")
+AMMO = 1000; upd(); check(isGreen(B("hun_ammo")), "1000 ammo: green")
+-- GCD and readiness helpers
+COOLDOWNS[S(53338)], COOLDOWN_DURATION[S(53338)] = 1.0, 1.5; St = hunState(); check(near(St.gcd, 1.0), "GCD left: " .. tostring(St.gcd))
+COOLDOWNS[S(3045)], COOLDOWN_DURATION[S(3045)] = 100, 300; check(M.HunCD("rf", GetTime()) > 99 and not M.HunReady(St, "rf"), "Rapid Fire on cooldown")
+COOLDOWNS = {}; St = hunState(); check(M.HunReady(St, "rf") and M.HunReady(St, 3045), "Rapid Fire ready (key or ID)")
+KNOWN[49052] = false; check(M.HunKnows("steady") and M.HunKnows(49052), "lower rank of Steady Shot known: known"); KNOWN = {}
+USABLE[S(49052)] = false; check(M.HunAvail(St, "steady", "target") == nil, "not usable: not available"); USABLE = {}
+DEBUFFS.target = { aura(49001, 12), aura(53338, 200, 0, "raid2") }; FireEvent("UNIT_AURA", "target")
+check(near(M.HunMyDebuff("serpent", GetTime()), 12) and M.HunMyDebuff("mark", GetTime()) == 0, "own debuff remain (caster filter)")
+DEBUFFS.target = {}; FireEvent("UNIT_AURA", "target")
+-- recommendation hook: key, urgent, note, side
+local spec = M.HunSpec[M.activeRota]
+local oldReco = spec.Reco
+spec.Reco = function(S2) return "mark", true, "test", nil, { { "rf", "prep" } } end
+local k, nt = reco(); check(k == "mark" and st("mark") == "urgent" and st("rf") == "prep" and has(nt, "test"), "spec Reco: key, urgent, side, note")
+spec.Reco = oldReco
+hunBase()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "HUNCOMMON OK"
+'''
+
+# ===== BEGIN BM block: Beast Mastery (Tierherrschaft) - owned by the BM spec, replace only this block =====
+# Placeholder until the BM rotation exists: mode, update without errors, shared state set.
+BM_ROTA = r'''
+hunBase()
+check(M.activeRota == "bm" and M.HunSpec.bm ~= nil, "BM talents: bm mode: " .. tostring(M.activeRota))
+StartAutoShot(); AutoShotCast(); AURAS.player = { aura(61847) }; upd()
+local St = hunState()
+check(St.rota == "bm" and St.spec == M.HunSpec.bm, "state: rota and spec table")
+check(St.autoOn and St.autoNext ~= nil and St.pet and St.aspect == "dragonhawk" and St.aspectOK, "state: Auto Shot clock, pet, aspect")
+startCombat(); upd(5); check(M.hunState and M.hunState.inCombat and M.hunState.rota == "bm", "update runs in combat")
+endCombat(); hunBase()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "HUN BM_ROTA OK"
+'''
+BM_PARTS = (("bm_rota", HUNCOMMON + BM_ROTA),)
+# ===== END BM block =====
+
+# ===== BEGIN MM block: Marksmanship (Treffsicherheit) - owned by the MM spec, replace only this block =====
+# Placeholder until the MM rotation exists: mode, update without errors, shared state set.
+MM_ROTA = r'''
+hunBase()
+check(M.activeRota == "mm" and M.HunSpec.mm ~= nil, "MM talents: mm mode: " .. tostring(M.activeRota))
+StartAutoShot(); AutoShotCast(); AURAS.player = { aura(61847) }; upd()
+local St = hunState()
+check(St.rota == "mm" and St.spec == M.HunSpec.mm, "state: rota and spec table")
+check(St.autoOn and St.autoNext ~= nil and St.pet and St.aspect == "dragonhawk" and St.aspectOK, "state: Auto Shot clock, pet, aspect")
+startCombat(); upd(5); check(M.hunState and M.hunState.inCombat and M.hunState.rota == "mm", "update runs in combat")
+endCombat(); hunBase()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "HUN MM_ROTA OK"
+'''
+MM_PARTS = (("mm_rota", HUNCOMMON + MM_ROTA),)
+# ===== END MM block =====
+
+# ===== BEGIN SV block: Survival (Ueberleben) - owned by the SV spec, replace only this block =====
+# Placeholder until the SV rotation exists: mode, update without errors, shared state set.
+SV_ROTA = r'''
+hunBase()
+check(M.activeRota == "sv" and M.HunSpec.sv ~= nil, "SV talents: sv mode: " .. tostring(M.activeRota))
+StartAutoShot(); AutoShotCast(); AURAS.player = { aura(61847) }; upd()
+local St = hunState()
+check(St.rota == "sv" and St.spec == M.HunSpec.sv, "state: rota and spec table")
+check(St.autoOn and St.autoNext ~= nil and St.pet and St.aspect == "dragonhawk" and St.aspectOK, "state: Auto Shot clock, pet, aspect")
+startCombat(); upd(5); check(M.hunState and M.hunState.inCombat and M.hunState.rota == "sv", "update runs in combat")
+endCombat(); hunBase()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "HUN SV_ROTA OK"
+'''
+SV_PARTS = (("sv_rota", HUNCOMMON + SV_ROTA),)
+# ===== END SV block =====
+
 CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
@@ -4215,6 +4516,9 @@ CLASS_RUNS = (
     ("DEATHKNIGHT", "{ 0, 17, 54 }", (("dk_unholy", DKCOMMON + DK_UNHOLY), ("runes", DKCOMMON + RUNES))),
     ("DEATHKNIGHT", "{ 51, 0, 20 }", (("blood_opener", DKCOMMON + BLOODCOMMON + BLOOD_OPENER), ("blood_rota", DKCOMMON + BLOODCOMMON + BLOOD_ROTA), ("blood_def", DKCOMMON + BLOODCOMMON + BLOOD_DEF))),
     ("DEATHKNIGHT", "{ 0, 17, 54 }", (("unholy_rota", DKCOMMON + UHCOMMON + UNHOLY_ROTA), ("gargoyle", DKCOMMON + UHCOMMON + GARGOYLE), ("unholy_aoe", DKCOMMON + UHCOMMON + UNHOLY_AOE))),
+    ("HUNTER", "{ 51, 15, 5 }", (("hunter_login", HUNTER_LOGIN),) + BM_PARTS),
+    ("HUNTER", "{ 7, 57, 7 }", MM_PARTS),
+    ("HUNTER", "{ 5, 15, 51 }", SV_PARTS),
 )
 
 GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|gespeichert|Befehle|Ziel|Hose|Eisblock|Feuerball|Kampf|Lauf|keine?|nach|anzeigen|AUS|AN)\b")
@@ -4222,7 +4526,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "CAT_ROTA OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OWL_ROUND2 OK", "PRIEST_LOGIN", "PRI_ROTA OK", "PRI_DEF OK", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "BLOOD_OPENER OK", "BLOOD_ROTA OK", "BLOOD_DEF OK", "UNHOLY_ROTA", "GARGOYLE", "UNHOLY_AOE", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "CAT_ROTA OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OWL_ROUND2 OK", "PRIEST_LOGIN", "PRI_ROTA OK", "PRI_DEF OK", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "BLOOD_OPENER OK", "BLOOD_ROTA OK", "BLOOD_DEF OK", "UNHOLY_ROTA", "GARGOYLE", "UNHOLY_AOE", "HUN", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 

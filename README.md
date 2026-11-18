@@ -1,6 +1,6 @@
 # ClassHelper
 
-Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (Interface 30300), made for private servers. Works on German and English clients. It picks the module for your class and the rotation for your spec automatically. Currently: **Mage** (Fire, Arcane, Frost), **Paladin** (Protection, Retribution, Holy buff bar), **Druid** (bear tank, cat, Balance owl) **Priest** (Shadow) and **Death Knight** (Blood tank, Unholy). Other classes get the shared parts (buff bar with flask and food, analyzer). Formerly called *MageHelper*.
+Class rotation helper for **World of Warcraft: Wrath of the Lich King 3.3.5a** (Interface 30300), made for private servers. Works on German and English clients. It picks the module for your class and the rotation for your spec automatically. Currently: **Mage** (Fire, Arcane, Frost), **Paladin** (Protection, Retribution, Holy buff bar), **Druid** (bear tank, cat, Balance owl) **Priest** (Shadow), **Death Knight** (Blood tank, Unholy) and **Hunter** (base module; the Beast Mastery, Marksmanship and Survival rotations are still to come). Other classes get the shared parts (buff bar with flask and food, analyzer). Formerly called *MageHelper*.
 
 *Deutsche Kurzfassung weiter unten.*
 
@@ -99,6 +99,27 @@ The Blood (tank) and Unholy rotations are in place.
 - **Buff bar:** presence (Frost for Blood, Blood for Unholy and Frost), Horn of Winter (Strength of Earth counts), flask (Stoneblood for Blood, Endless Rage otherwise), food, runeforge on your weapon; Unholy also Bone Shield, ghoul, your diseases on the target and Desolation.
 - `/ch dk` shows mode, presence, runes, runic power and runeforge.
 
+## Jäger (Hunter)
+
+The base module is in place; the three rotations are still empty (the bar shows the buttons, nothing glows yet).
+
+- **Mode by talents:** Beast Mastery, Marksmanship or Survival, by the tree with the most points; fixed with `/ch rota auto|bm|mm|sv` (German `tier|treff|ueberleben`) or in the settings. The buttons change only out of combat.
+- **Buttons:** secure buttons with fixed macros (highest known rank, by name): Auto Shot (never toggles off), Hunter's Mark, Rapid Fire (with on-use trinkets), Misdirection (friendly focus, else the pet), Feign Death; each rotation adds its own shots.
+- **Buff bar:** aspect (Dragonhawk, Hawk before it is learned; Aspect of the Viper below 10 % mana until 30 %, settings; yellow for another aspect, red without one or for Cheetah/Pack in combat; click casts the wanted aspect, Shift-click the other one), pet (red when missing, dead or unhappy, yellow when content or below 50 % health; click revives, calls or mends it), ammo (red empty, yellow low), flask, food.
+- **Info line:** spec, aspect, pet health, the time to the next Auto Shot (from the shot events and the combat log), ammo and notes (too close, out of range, pet dead, no ammo). `/ch hunter` (German `/ch jaeger`) shows the status.
+
+### Beast Mastery (BM)
+
+Not built yet.
+
+### Marksmanship (MM)
+
+Not built yet.
+
+### Survival (SV)
+
+Not built yet.
+
 ## Installation
 
 1. Download `ClassHelper-vX.Y.zip` from the [latest release](https://github.com/Richie1710/ClassHelper/releases/latest).
@@ -134,6 +155,7 @@ Ace3 is embedded – no other addons are required.
 | `/ch rota auto\|baer\|katze\|eule`, `/ch eule` | Druid: mode (bear, cat, owl), owl status with hit cap and haste hints |
 | `/ch katze`, `/ch aoe auto\|an\|aus` (in Cat Form) | Druid (cat): status, AoE mode of the cat rotation |
 | `/ch rota auto\|blood\|unholy\|frost`, `/ch aoe on\|off`, `/ch dk` | Death Knight: mode, AoE mode, status |
+| `/ch rota auto\|bm\|mm\|sv`, `/ch hunter` | Hunter: mode (German `auto\|tier\|treff\|ueberleben`), status with aspect, pet, Auto Shot and ammo (German `/ch jaeger`) |
 | `/ch burn auto\|mana [percent]` | Arcane burn/conserve: time-to-die estimate or mana threshold only (10–90%) |
 | `/ch steal on\|off\|all\|worth` | Spellsteal hint on/off; *all* also recommends unlisted stealable buffs, *worth* only the list (German: `/ch raub an\|aus\|alle\|lohnend`) |
 | `/ch fm` | Open the Focus Magic target picker |
@@ -198,7 +220,7 @@ Helfer für Feuer-, Arkan- und Frostmagier in **WotLK 3.3.5a**, für deutsche un
 - **Analyzer**
 - **Einstellungsfenster mit Profilen** (`/ch config`)
 
-Klassen-Rotationshelfer für WotLK 3.3.5a, früher *MageHelper*. Er wählt das Modul passend zu Klasse und Skillung; derzeit **Magier** (Feuer, Arkan, Frost), **Paladin** (Schutz, Vergeltung, Heilig nur Buff-Leiste) **Druide** (Bär, Katze und Eule, siehe Abschnitte *Druide (Bär)*, *Druide (Katze)* und *Druide (Eule)*), **Priester** (Schatten, siehe unten) und **Todesritter** (Blut-Tank, Unheilig). Paladine: Buttons und Buff-Leiste je Skillung, Richturteil wählbar (`/ch richturteil weisheit|licht`), AoE-Modus (`/ch aoe an|aus`); ist **PallyPower** geladen, werden Siegel, Aura, Zorn der Gerechtigkeit und die dir zugewiesenen Segen von dort gelesen (nie verändert, abschaltbar mit `/ch pallypower aus`). Vergeltung folgt der SimulationCraft-3.3-Reihenfolge (Siegel, Zornige Vergeltung samt Schmuckstücken, Richturteil > Kreuzfahrerstoß > Göttlicher Sturm > Weihe > Hammer des Zorns unter 20 % > Exorzismus mit Kunst des Krieges > Heiliger Zorn gegen Untote/Dämonen > Göttliche Bitte; AoE mit Heiligem Zorn weiter vorn) mit einstellbarer Wartetoleranz (Standard 0,4 s). Schutz: Spott-Empfehlung nach den echten Stapeln auf beiden Tanks (Fauldarm, Todeswisper, Sindragosa, Gormok erst wenn deine eigenen weg sind; Seuchenmord abwechselnd A2/B2/A3/B3), nie solange du laut Bedrohung tankst. **Todesritter:** Grundmodul vorhanden (Modus nach Skillung `/ch rota auto|blut|unheilig|frost`, Buttons, Runen-Logik, Buff-Leiste mit Präsenz, Horn des Winters, Runenschmiede; `/ch dk`). **Blut-Tank:** Aggro-Opener beim Pull (Eisige Berührung x2, Seuchenstoß, Blutzapfer, Eisige Berührung, Runenwaffe ermächtigen, Eisige Berührung x3; nur mögliche Schritte, nie zweimal im Kampf), Rota mit Krankheiten, Todesstoß, Herzstoß, Runenschlag als zweiter Button; Spott mit Dunkler Befehl/Todesgriff; immer nur eine Verteidigung (Antimagische Hülle bei magischem Schaden, Eisige Gegenwehr/Vampirblut bei körperlichem, Runenzapfer als Heilung daneben). Unheilig-Rota nach SimulationCraft 3.3 (Krankheiten, Verwüstung, Ernte, Geißelstoß, Gargoyle mit Schmuckstücken, Trank des Tempos und optional Präsenzwechsel).
+Klassen-Rotationshelfer für WotLK 3.3.5a, früher *MageHelper*. Er wählt das Modul passend zu Klasse und Skillung; derzeit **Magier** (Feuer, Arkan, Frost), **Paladin** (Schutz, Vergeltung, Heilig nur Buff-Leiste) **Druide** (Bär, Katze und Eule, siehe Abschnitte *Druide (Bär)*, *Druide (Katze)* und *Druide (Eule)*), **Priester** (Schatten, siehe unten) **Todesritter** (Blut-Tank, Unheilig) und **Jäger** (Grundmodul: Modus nach Skillung `/ch rota auto|tier|treff|ueberleben`, Buttons, Buff-Leiste mit Aspekt samt Viper-Umschaltung, Tier und Munition, Uhr für den Automatischen Schuss, `/ch jaeger`; die Rotationen für Tierherrschaft, Treffsicherheit und Überleben folgen). Paladine: Buttons und Buff-Leiste je Skillung, Richturteil wählbar (`/ch richturteil weisheit|licht`), AoE-Modus (`/ch aoe an|aus`); ist **PallyPower** geladen, werden Siegel, Aura, Zorn der Gerechtigkeit und die dir zugewiesenen Segen von dort gelesen (nie verändert, abschaltbar mit `/ch pallypower aus`). Vergeltung folgt der SimulationCraft-3.3-Reihenfolge (Siegel, Zornige Vergeltung samt Schmuckstücken, Richturteil > Kreuzfahrerstoß > Göttlicher Sturm > Weihe > Hammer des Zorns unter 20 % > Exorzismus mit Kunst des Krieges > Heiliger Zorn gegen Untote/Dämonen > Göttliche Bitte; AoE mit Heiligem Zorn weiter vorn) mit einstellbarer Wartetoleranz (Standard 0,4 s). Schutz: Spott-Empfehlung nach den echten Stapeln auf beiden Tanks (Fauldarm, Todeswisper, Sindragosa, Gormok erst wenn deine eigenen weg sind; Seuchenmord abwechselnd A2/B2/A3/B3), nie solange du laut Bedrohung tankst. **Todesritter:** Grundmodul vorhanden (Modus nach Skillung `/ch rota auto|blut|unheilig|frost`, Buttons, Runen-Logik, Buff-Leiste mit Präsenz, Horn des Winters, Runenschmiede; `/ch dk`). **Blut-Tank:** Aggro-Opener beim Pull (Eisige Berührung x2, Seuchenstoß, Blutzapfer, Eisige Berührung, Runenwaffe ermächtigen, Eisige Berührung x3; nur mögliche Schritte, nie zweimal im Kampf), Rota mit Krankheiten, Todesstoß, Herzstoß, Runenschlag als zweiter Button; Spott mit Dunkler Befehl/Todesgriff; immer nur eine Verteidigung (Antimagische Hülle bei magischem Schaden, Eisige Gegenwehr/Vampirblut bei körperlichem, Runenzapfer als Heilung daneben). Unheilig-Rota nach SimulationCraft 3.3 (Krankheiten, Verwüstung, Ernte, Geißelstoß, Gargoyle mit Schmuckstücken, Trank des Tempos und optional Präsenzwechsel).
 
 Priester (Schatten): Rota-Leiste nach Talenten oder Schattengestalt (`/ch rota auto|schatten`), Reihenfolge nach SimulationCraft 3.3: Buffs vor dem Pull, Schattengeist (nach 15 s Kampf oder unter 60 % Mana), Vampirberührung, Schattenwort: Schmerz (ab 5 Schattenwebung-Stapeln), Verschlingende Seuche, Gedankenschlag, Schattenwort: Tod beim Laufen, Dispersion bei wenig Mana, Gedankenschinden (AoE: Gedankenexplosion, `/ch aoe auto|an|aus`), beim Laufen nur Sofortzauber. **Gedankenschlag-Regel** (`/ch mindblast auto|immer|nie`, `/ch manareg an|aus`): mit T9 immer; mit dem T10-4-Set normalerweise ohne, außer niemand sonst gibt Mana zurück (Gedankenschlag löst über Vampirberührung das Auffüllen aus; SimC kennt diese Regel nicht). Verblassen leuchtet in Gruppen ab einstellbarer Bedrohung (`/ch fade 50-100`, Standard 85), Dispersion und Machtwort: Schild als Verteidigungs-Hinweise, Stille auf unterbrechbare Zauber (`/ch kick an|aus`). Es wird nie automatisch gewirkt; nicht alles ist im Client geprüft (siehe Abschnitt Priest).
 

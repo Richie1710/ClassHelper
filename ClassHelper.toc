@@ -1,7 +1,7 @@
 ## Interface: 30300
 ## Title: ClassHelper
-## Notes: Class rotation helper for WotLK 3.3.5 (Mage: Fire, Arcane, Frost; Paladin: Protection, Retribution; Druid: Bear, Cat, Owl; Priest: Shadow; Death Knight: Blood, Unholy) with buff bar, raid helpers and analyzer
-## Notes-deDE: Klassen-Rotationshelfer für WotLK 3.3.5 (Magier: Feuer, Arkan, Frost; Paladin: Schutz, Vergeltung; Druide: Bär, Katze, Eule; Priester: Schatten; Todesritter: Blut, Unheilig) mit Buff-Leiste, Raid-Hilfen und Analyzer
+## Notes: Class rotation helper for WotLK 3.3.5 (Mage: Fire, Arcane, Frost; Paladin: Protection, Retribution; Druid: Bear, Cat, Owl; Priest: Shadow; Death Knight: Blood, Unholy; Hunter: Beast Mastery, Marksmanship, Survival) with buff bar, raid helpers and analyzer
+## Notes-deDE: Klassen-Rotationshelfer für WotLK 3.3.5 (Magier: Feuer, Arkan, Frost; Paladin: Schutz, Vergeltung; Druide: Bär, Katze, Eule; Priester: Schatten; Todesritter: Blut, Unheilig; Jäger: Tierherrschaft, Treffsicherheit, Überleben) mit Buff-Leiste, Raid-Hilfen und Analyzer
 ## Author: Kahu/Shiro
 ## Version: 4.2
 ## OptionalDeps: Ace3, PallyPower
@@ -24,3 +24,8 @@ Classes\PriestShadow.lua
 Classes\DeathKnight.lua
 Classes\DeathKnightBlood.lua
 Classes\DeathKnightUnholy.lua
+Classes\Hunter.lua
+Classes\HunterCommon.lua
+Classes\HunterMM.lua
+Classes\HunterBM.lua
+Classes\HunterSV.lua

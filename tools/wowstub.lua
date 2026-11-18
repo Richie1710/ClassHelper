@@ -154,6 +154,76 @@ do
   }
   for _, e in ipairs(R) do for _, id in ipairs(e[3]) do SPELLS[id] = { e[1], e[2], cast = e[4] } end end
 end
+-- Hunter (all three specs, pet and auras): every rank shares the name; cast = cast time in ms
+do
+  local R = {
+    { "Automatischer Schuss", "Auto Shot", { 75 } },
+    { "Zuverl\195\164ssiger Schuss", "Steady Shot", { 49052, 49051, 34120, 56641 }, 2000 },
+    { "Mal des J\195\164gers", "Hunter's Mark", { 53338, 14325, 14324, 14323, 1130 } },
+    { "Schlangenbiss", "Serpent Sting", { 49001, 49000, 27016, 25295, 13555, 13554, 13553, 13552, 13551, 13550, 13549, 1978 } },
+    { "Arkaner Schuss", "Arcane Shot", { 49045, 49044, 27019, 14287, 14286, 14285, 14284, 14283, 14282, 14281, 3044 } },
+    { "Mehrfachschuss", "Multi-Shot", { 49048, 49047, 27021, 25294, 14290, 14289, 14288, 2643 }, 500 },
+    { "Gezielter Schuss", "Aimed Shot", { 49050, 49049, 27065, 20904, 20903, 20902, 20901, 20900, 19434 } },
+    { "T\195\182dlicher Schuss", "Kill Shot", { 61006, 61005, 53351 } },
+    { "Befehl zum T\195\182ten", "Kill Command", { 34026, 34027 } },
+    { "Salve", "Volley", { 58434, 58431, 27022, 14295, 14294, 1510 } },
+    { "Sprengfalle", "Explosive Trap", { 49067, 49066, 27025, 14317, 14316, 13813 } },
+    { "Sprengfalle", "Explosive Trap Effect", { 49065 } },
+    { "Feuerbrandfalle", "Immolation Trap", { 49056, 49055 } },
+    { "Schnellfeuer", "Rapid Fire", { 3045 } },
+    { "Irref\195\188hrung", "Misdirection", { 34477, 35079 } },
+    { "Totstellen", "Feign Death", { 5384 } },
+    { "Raptorsto\195\159", "Raptor Strike", { 48996, 48995, 27014, 14266, 14265, 14264, 14263, 14262, 14261, 14260, 2973 } },
+    { "R\195\188ckzug", "Disengage", { 781 } },
+    { "Abschreckung", "Deterrence", { 19263 } },
+    { "Aspekt des Drachenfalken", "Aspect of the Dragonhawk", { 61847, 61846 } },
+    { "Aspekt des Falken", "Aspect of the Hawk", { 27044, 25296, 14322, 14321, 14320, 14319, 14318, 13165 } },
+    { "Aspekt der Viper", "Aspect of the Viper", { 34074 } },
+    { "Aspekt des Geparden", "Aspect of the Cheetah", { 5118 } },
+    { "Aspekt des Rudels", "Aspect of the Pack", { 13159 } },
+    { "Aspekt des Affen", "Aspect of the Monkey", { 13163 } },
+    { "Aspekt des Wildtiers", "Aspect of the Beast", { 13161 } },
+    { "Aspekt der Wildnis", "Aspect of the Wild", { 49071, 27045, 20190, 20043 } },
+    { "Aura des Volltreffers", "Trueshot Aura", { 19506 } },
+    { "Tier rufen", "Call Pet", { 883 } },
+    { "Tier wiederbeleben", "Revive Pet", { 982 }, 10000 },
+    { "Tier heilen", "Mend Pet", { 48990, 48989, 27046, 13544, 13543, 13542, 3662, 3661, 3111, 136 } },
+    { "Tier f\195\188ttern", "Feed Pet", { 6991 } },
+    { "Tier freigeben", "Dismiss Pet", { 2641 }, 5000 },
+    -- Marksmanship
+    { "Schim\195\164renschuss", "Chimera Shot", { 53209 } },
+    { "Bereitschaft", "Readiness", { 23989 } },
+    { "Unterdr\195\188ckender Schuss", "Silencing Shot", { 34490 } },
+    { "Verbesserter zuverl\195\164ssiger Schuss", "Improved Steady Shot", { 53220 } },
+    { "Scharfsch\195\188tzentraining", "Sniper Training", { 64420, 64419, 64418 } },
+    { "Schnelle Sch\195\188sse", "Quick Shots", { 6150 } },
+    -- Beast Mastery (incl. pet abilities and auras)
+    { "Zorn des Wildtiers", "Bestial Wrath", { 19574 } },
+    { "Das Biest in dir", "The Beast Within", { 34471 } },
+    { "Einsch\195\188chterung", "Intimidation", { 19577 } },
+    { "Ruf der Wildnis", "Call of the Wild", { 53434 } },
+    { "Tollwut", "Rabid", { 53401 } },
+    { "W\195\188tendes Geheul", "Furious Howl", { 64495 } },
+    { "Bei\195\159en", "Bite", { 52474 } },
+    { "Klaue", "Claw", { 52472 } },
+    { "Raserei", "Frenzy Effect", { 19615 } },
+    { "Kobrast\195\182\195\159e", "Cobra Strikes", { 53257 } },
+    { "Wilde Inspiration", "Ferocious Inspiration", { 75447 } },
+    { "Die Herde ausd\195\188nnen", "Culling the Herd", { 70893 } },
+    -- Survival
+    { "Explosivschuss", "Explosive Shot", { 60053, 60052, 60051, 53301 } },
+    { "Schwarzer Pfeil", "Black Arrow", { 63672, 63671, 63670, 63669, 63668, 3674 } },
+    { "Sichern und Laden", "Lock and Load", { 56453 } },
+    { "Schwachstelle aufdecken", "Expose Weakness", { 34501 } },
+    { "Wyvernstich", "Wyvern Sting", { 49012 } },
+    { "Schw\195\164che ausnutzen", "Exploit Weakness", { 70728 } },
+    { "Stachel", "Stinger", { 71007 } },
+  }
+  for _, e in ipairs(R) do for _, id in ipairs(e[3]) do SPELLS[id] = { e[1], e[2], cast = e[4] } end end
+end
+-- Scenarios add spells the stub doesn't know yet (talent names, procs) without editing this file:
+-- AddSpell(id, "Deutsch", "English"[, castMs])
+function AddSpell(id, de, en, castMs) SPELLS[id] = { de, en, cast = castMs } end
 function GetLocale() return LOCALE end
 CAST_MS = {} -- CAST_MS[spellId] = cast time in ms (the client's value includes haste)
 function GetSpellInfo(x)
@@ -300,13 +370,84 @@ end
 PLAYER_MANA, PLAYER_MANA_MAX, TARGET_HP = 30000, 30000, 100
 -- runic power (power type 6, Death Knight): PLAYER_RP / PLAYER_RP_MAX
 PLAYER_RP, PLAYER_RP_MAX = 0, 100
-function UnitPower(u, t) if u == "player" then if t == 6 then return PLAYER_RP end return PLAYER_MANA end return 0 end
+-- pet (hunter): PET_FOCUS / PET_FOCUS_MAX = the pet's focus (UnitPower("pet")), PET_HP = its health in %
+PET_FOCUS, PET_FOCUS_MAX, PET_HP = 100, 100, 100
+function UnitPower(u, t)
+  if u == "player" then if t == 6 then return PLAYER_RP end return PLAYER_MANA end
+  if u == "pet" then return PET == true and PET_FOCUS or 0 end
+  return 0
+end
 -- combo points on the target (druid cat, rogue): COMBO
 COMBO = 0
 function GetComboPoints(u, t) if u == "player" and t == "target" and UnitExists("target") then return COMBO or 0 end return 0 end
 -- global error strings of the client (UI_ERROR_MESSAGE text)
 SPELL_FAILED_NOT_BEHIND = "You must be behind your target."
-function UnitPowerMax(u, t) if u == "player" then if t == 6 then return PLAYER_RP_MAX end return PLAYER_MANA_MAX end return 0 end
+function UnitPowerMax(u, t)
+  if u == "player" then if t == 6 then return PLAYER_RP_MAX end return PLAYER_MANA_MAX end
+  if u == "pet" then return PET == true and PET_FOCUS_MAX or 0 end
+  return 0
+end
+-- Hunter: ranged attack speed (UnitRangedDamage's first value, haste included) RANGED_SPEED, ranged attack
+-- power RANGED_AP; Auto Shot repeating AUTOREPEAT (IsAutoRepeatSpell); ammo in slot 0 AMMO (nil = 0).
+RANGED_SPEED, RANGED_AP, AUTOREPEAT, AMMO = 2.0, 5000, false, 1000
+function UnitRangedDamage(u) if u == "player" then return RANGED_SPEED, 500, 600, 0, 0, 1 end return 0, 0, 0, 0, 0, 1 end
+function UnitRangedAttackPower(u) if u == "player" then return RANGED_AP, 0, 0 end return 0, 0, 0 end
+function IsAutoRepeatSpell(name) return AUTOREPEAT == true and name == GetSpellInfo(75) and 1 or nil end
+function GetInventoryItemCount(unit, slot)
+  if unit ~= "player" then return 0 end
+  if slot == 0 then return AMMO or 0 end
+  return EQUIPPED[slot] and 1 or 0
+end
+-- Auto Shot as the client reports it: StartAutoShot()/StopAutoShot() set AUTOREPEAT and fire
+-- START_/STOP_AUTOREPEAT_SPELL; AutoShotCast() fires UNIT_SPELLCAST_SUCCEEDED("player", "Auto Shot");
+-- AutoShotLog(event, spellId) fires the combat log line of a shot (default RANGE_DAMAGE, spell 75; on
+-- Rising-Gods Auto Shot appears only as RANGE_DAMAGE). CombatLog(event, srcGUID, srcName, dstGUID,
+-- dstName, ...) fires any combat log line in the 3.3.5 layout (flags 0x511 player / 0xa48 hostile NPC).
+function StartAutoShot() AUTOREPEAT = true; FireEvent("START_AUTOREPEAT_SPELL") end
+function StopAutoShot() AUTOREPEAT = false; FireEvent("STOP_AUTOREPEAT_SPELL") end
+function AutoShotCast() FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", GetSpellInfo(75), "", 1) end
+function CombatLog(event, src, srcName, dst, dstName, ...)
+  FireEvent("COMBAT_LOG_EVENT_UNFILTERED", now, event, src, srcName, 0x511, dst, dstName, 0xa48, ...)
+end
+function AutoShotLog(event, spellId, amount)
+  spellId = spellId or 75
+  CombatLog(event or "RANGE_DAMAGE", "GUID-player", "Kahuchan", UnitGUID("target"), UnitName("target"),
+    spellId, GetSpellInfo(spellId), 1, amount or 1000, 0, 1, 0, 0, 0, nil, nil, nil)
+end
+-- Pet: PET (out), PET_DEAD, PET_HAPPINESS (1 unhappy, 2 content, 3 happy), PET_NAME (UnitName("pet"),
+-- nil = no name), PET_FAMILY = { "Wolf", "Wolf" } (UnitCreatureFamily, de/en), PET_TARGET = true (the pet
+-- attacks my target) or a name (another unit), PET_ACTIONS[i] = { name, subtext, texture, isToken,
+-- isActive, autoCastAllowed, autoCastEnabled } (GetPetActionInfo), PET_ACTION_CD[i] = seconds left;
+-- CastPetAction / TogglePetAutocast / PetAttack / PetFollow / PetDefensiveMode / PetPassiveMode /
+-- PetAggressiveMode are recorded in PET_CALLS ("CastPetAction 3", "PetAttack", ...).
+PET_HAPPINESS, PET_NAME, PET_FAMILY, PET_TARGET = 3, nil, nil, nil
+PET_ACTIONS, PET_ACTION_CD, PET_CALLS = {}, {}, {}
+NUM_PET_ACTION_SLOTS = 10
+function GetPetHappiness() if PET == true and not PET_DEAD then return PET_HAPPINESS, 125, 0 end return nil end
+function HasPetUI() if PET == true then return 1, (PLAYER_CLASS == "HUNTER") and 1 or nil end return nil end
+function UnitCreatureFamily(u)
+  if u == "pet" and PET == true and PET_FAMILY then return (LOCALE == "deDE") and PET_FAMILY[1] or PET_FAMILY[2] end
+  return nil
+end
+function GetPetActionInfo(i)
+  local a = PET_ACTIONS[i]
+  if a then return a[1], a[2], a[3], a[4], a[5], a[6], a[7] end
+end
+function GetPetActionCooldown(i) return cd(PET_ACTION_CD[i]) end
+function CastPetAction(i) PET_CALLS[#PET_CALLS + 1] = "CastPetAction " .. tostring(i) end
+function TogglePetAutocast(i)
+  PET_CALLS[#PET_CALLS + 1] = "TogglePetAutocast " .. tostring(i)
+  local a = PET_ACTIONS[i]; if a then a[7] = not a[7] end
+end
+for _, f in ipairs({ "PetAttack", "PetFollow", "PetDefensiveMode", "PetPassiveMode", "PetAggressiveMode", "PetStopAttack" }) do
+  _G[f] = function() PET_CALLS[#PET_CALLS + 1] = f end
+end
+-- client error texts (UI_ERROR_MESSAGE) for the hunter
+SPELL_FAILED_TOO_CLOSE = "Target too close"
+SPELL_FAILED_NO_AMMO = "Ammo needs to be in the paper doll ammo slot before it can be fired"
+ERR_PET_SPELL_DEAD = "Your pet is dead."
+ERR_OUT_OF_RANGE = "Out of range."
+SPELL_FAILED_LINE_OF_SIGHT = "Target not in line of sight"
 -- Death Knight runes: slots 1-2 Blood, 3-4 Unholy, 5-6 Frost (like the client). RUNE_CD[i] = seconds
 -- left (nil/0 = ready), RUNE_DUR = full recharge; RUNE_TYPES[i] = 1 Blood, 2 Unholy, 3 Frost, 4 Death
 -- (nil = the slot's base type, false = not known yet after login: GetRuneType returns nil).
@@ -334,13 +475,14 @@ function UnitHealth(u)
   if u == "player" and PLAYER_HP then return PLAYER_HP end
   if BOSSES[u] then return BOSSES[u].hp or 100 end
   if u == "focus" and FOCUS then return FOCUS.hp or 100 end
+  if u == "pet" then return PET_HP or 100 end
   return 100
 end
 function UnitHealthMax() return 100 end
 -- target level: TARGET_LEVEL = -1 makes the target a skull-level boss (default 80)
 -- focus: FOCUS = { name=, hostile=, dead=, guid=, hp= } or nil (no focus); PET = true while the player's pet (Water Elemental) is out
 PET = false
-function UnitExists(u) return (u == "target" and not NOTARGET) or (u == "focus" and FOCUS ~= nil) or (u == "pet" and PET == true) or raidEntry(u) ~= nil or BOSSES[u] ~= nil end
+function UnitExists(u) return (u == "target" and not NOTARGET) or (u == "focus" and FOCUS ~= nil) or (u == "pet" and PET == true) or (u == "pettarget" and PET == true and PET_TARGET ~= nil) or raidEntry(u) ~= nil or BOSSES[u] ~= nil end
 function UnitIsDead(u)
   if u == "focus" then return FOCUS ~= nil and FOCUS.dead or false end
   if u == "pet" then return PET_DEAD == true end
@@ -359,6 +501,8 @@ function UnitName(u)
   if u == "target" then return TARGETNAME or "Training Dummy" end
   if u == "focus" then return FOCUS and FOCUS.name end
   if BOSSES[u] then return BOSSES[u].name end
+  if u == "pet" and PET == true and rawget(_G, "PET_NAME") then return PET_NAME end
+  if u == "pettarget" and PET == true and PET_TARGET ~= nil then return PET_TARGET == true and UnitName("target") or tostring(PET_TARGET) end
   local e = raidEntry(u); return e and e.name
 end
 function UnitIsUnit(a, b) return a == b or (UnitName(a) ~= nil and UnitName(a) == UnitName(b)) end
@@ -420,7 +564,13 @@ function GetNetStats() return 0, 0, 100, 100 end
 INSPECT_PENDING = false
 INSPECT_COUNT = 0
 function CanInspect(u) return raidEntry(u) ~= nil end
-function CheckInteractDistance(u) local e = raidEntry(u); return e ~= nil and e.range ~= false end
+-- TARGET_YARDS = distance to the target (nil = unknown: CheckInteractDistance("target") false); index 1/4 28 yd,
+-- 2 11.11 yd, 3 9.9 yd like the client
+local INTERACT_YARDS = { 28, 11.11, 9.9, 28 }
+function CheckInteractDistance(u, i)
+  if u == "target" and rawget(_G, "TARGET_YARDS") and UnitExists("target") then return TARGET_YARDS <= (INTERACT_YARDS[i] or 0) end
+  local e = raidEntry(u); return e ~= nil and e.range ~= false
+end
 function NotifyInspect(u) INSPECTED = raidEntry(u); INSPECT_PENDING = true; INSPECT_COUNT = INSPECT_COUNT + 1 end
 function GetActiveTalentGroup() return 1 end
 -- TALENT_LIST[tab] = { { spellId, rank, maxRank }, ... }: the talents GetTalentInfo walks (the name is the spell's)
