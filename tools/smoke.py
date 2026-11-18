@@ -4471,16 +4471,112 @@ BM_PARTS = (("bm_rota", HUNCOMMON + BM_ROTA),)
 # ===== END BM block =====
 
 # ===== BEGIN MM block: Marksmanship (Treffsicherheit) - owned by the MM spec, replace only this block =====
-# Placeholder until the MM rotation exists: mode, update without errors, shared state set.
+# Marksmanship rotation (SimC WotLK order): opener, Chimera / Aimed / Steady, Arcane (SimC condition, moving), Kill Shot,
+# interrupt, Readiness under Rapid Fire, AoE (Multi-Shot, Volley), side glows off the GCD, Trueshot Aura, low level,
+# options, slash commands, info and debug line.
 MM_ROTA = r'''
 hunBase()
 check(M.activeRota == "mm" and M.HunSpec.mm ~= nil, "MM talents: mm mode: " .. tostring(M.activeRota))
-StartAutoShot(); AutoShotCast(); AURAS.player = { aura(61847) }; upd()
-local St = hunState()
-check(St.rota == "mm" and St.spec == M.HunSpec.mm, "state: rota and spec table")
-check(St.autoOn and St.autoNext ~= nil and St.pet and St.aspect == "dragonhawk" and St.aspectOK, "state: Auto Shot clock, pet, aspect")
-startCombat(); upd(5); check(M.hunState and M.hunState.inCombat and M.hunState.rota == "mm", "update runs in combat")
-endCombat(); hunBase()
+for _, key in ipairs(M.ROTA_SETS.mm) do check(shown(key), "mm button shown: " .. key) end
+check(macro("mm_chim") == "#showtooltip " .. S(53209) .. "\n/cast [@target,harm,nodead] " .. S(53209), "Chimera macro: " .. macro("mm_chim"))
+check(macro("mm_sil"):find(S(34490), 1, true) and macro("mm_ready"):find("/cast " .. S(23989), 1, true), "Silencing / Readiness macros")
+local SERP, CHIM, AIMED, ARC, KILL, SIL, READY, RF, MULTI, VOLLEY, KC =
+  S(49001), S(53209), S(49050), S(49045), S(61006), S(34490), S(23989), S(3045), S(49048), S(58434), S(34026)
+local function cd(name, left, dur) COOLDOWNS[name], COOLDOWN_DURATION[name] = left, dur end
+local function allCd() cd(CHIM, 6, 10); cd(AIMED, 6, 10); cd(MULTI, 6, 10); cd(ARC, 4, 6); cd(KILL, 10, 15); cd(SIL, 15, 20); cd(READY, 100, 180); cd(RF, 100, 180); cd(KC, 50, 60) end
+local function fresh() M.hunMm.arcAt = nil; M.hunMm.units = {} end
+-- buff bar: Trueshot Aura
+check(buffShown("hun_mm_tsa"), "Trueshot Aura entry shown")
+check(isRed(B("hun_mm_tsa")), "Trueshot Aura missing: red")
+AURAS.player = { aura(61847), aura(19506) }; FireEvent("UNIT_AURA", "player"); upd()
+check(isGreen(B("hun_mm_tsa")), "Trueshot Aura up: green")
+B("hun_mm_tsa").__scripts.OnEnter(B("hun_mm_tsa"))
+-- high armor penetration with the glyph: no Arcane Shot (SimC)
+RATINGS[25] = 1200; GLYPHS[1] = 56826; fresh()
+StartAutoShot(); AutoShotCast(); startCombat()
+DEBUFFS.target = { aura(53338, 200) }; FireEvent("UNIT_AURA", "target")
+local k, n = reco(); check(k == "serpent" and has(n, SERP), "opener: Serpent Sting: " .. tostring(k) .. " / " .. n)
+DEBUFFS.target = { aura(53338, 200), aura(49001, 15) }; FireEvent("UNIT_AURA", "target")
+k = reco(); check(k == "mm_chim", "sting up, Chimera ready: Chimera: " .. tostring(k))
+cd(CHIM, 6, 10); k = reco(); check(k == "aimed", "Chimera on cooldown: Aimed: " .. tostring(k))
+cd(AIMED, 6, 10); cd(MULTI, 6, 10); k = reco(); check(k == "steady", "Aimed on cooldown, high ArP + glyph: Steady (no Arcane): " .. tostring(k))
+local St = M.hunState; check(St.arcaneSimc == false and St.arp == 1200, "SimC Arcane condition false: " .. tostring(St.arcaneSimc))
+RATINGS[25] = 300; fresh(); k = reco(); check(k == "arcane", "low ArP: Arcane before Steady: " .. tostring(k))
+RATINGS[25] = 1200; GLYPHS[1] = nil; fresh(); k = reco(); check(k == "arcane", "no Glyph of Steady Shot: Arcane: " .. tostring(k))
+GLYPHS[1] = 56826; fresh(); k = reco(); check(k == "steady", "glyph again: Steady")
+MH.db.profile.hunMmArcane = "always"; k = reco(); check(k == "arcane", "option Arcane always"); MH.db.profile.hunMmArcane = "auto"
+-- moving: instants only
+MOVING = true; k, n = reco(); check(k == "arcane" and has(n, ARC), "moving: Arcane Shot: " .. tostring(k))
+cd(ARC, 4, 6); k, n = reco(); check(k == nil and has(n, M.L("Bewegung - nichts bereit")), "moving, nothing instant: no Steady: " .. tostring(k) .. " / " .. n)
+MOVING = nil; k = reco(); check(k == "steady", "standing again: Steady")
+-- Chimera within the look-ahead (SimC waits < 0.25 s): already shown
+cd(CHIM, 0.2, 10); k = reco(); check(k == "mm_chim", "Chimera ready in 0.2 s: Chimera, not Steady: " .. tostring(k))
+cd(CHIM, 6, 10)
+-- Kill Shot below 20 %
+TARGET_HP = 15; k, n = reco(); check(k == "kill" and has(n, KILL), "target 15 %: Kill Shot: " .. tostring(k))
+cd(KILL, 10, 15); k = reco(); check(k == "steady", "Kill Shot on cooldown: Steady")
+cd(KILL, nil); TARGET_HP = 25; k = reco(); check(k ~= "kill", "target 25 %: no Kill Shot")
+-- interrupt: Silencing Shot urgent
+cd(SIL, nil); CASTING.target = { "Frostbolt", 0, 3000000 }; k, n = reco()
+check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, SIL), "target casts: Silencing Shot urgent: " .. tostring(k))
+CASTING.target = { "Frostbolt", 0, 3000000, true }; k = reco(); check(k ~= "mm_sil", "not interruptible: no interrupt: " .. tostring(k))
+CASTING.target = nil
+-- off the GCD: side glows (Silencing as damage, Kill Command, Rapid Fire)
+k = reco(); check(k == "steady" and st("mm_sil") == "glow", "Silencing Shot ready: side glow")
+cd(KC, nil); cd(RF, nil); k = reco(); check(st("kc") == "glow" and st("rf") == "glow", "Kill Command and Rapid Fire ready: side glow")
+MH.db.profile.hunMmSilencing = "interrupt"; k = reco(); check(st("mm_sil") ~= "glow", "Silencing interrupt only: no glow"); MH.db.profile.hunMmSilencing = "damage"
+-- Readiness while Rapid Fire runs, after Chimera and Aimed are spent
+allCd(); cd(READY, nil); cd(RF, 170, 180); AURAS.player = { aura(61847), aura(19506), aura(3045, 10) }; FireEvent("UNIT_AURA", "player")
+cd(CHIM, 8, 10); cd(AIMED, 8, 10); k, n = reco(); check(k == "mm_ready" and has(n, READY), "Rapid Fire up, Chimera/Aimed spent: Readiness: " .. tostring(k))
+cd(CHIM, 2, 10); k = reco(); check(k == "steady", "Chimera back soon: no Readiness yet: " .. tostring(k))
+AURAS.player = { aura(61847), aura(19506), aura(3045, 2) }; FireEvent("UNIT_AURA", "player")
+k = reco(); check(k == "mm_ready", "Rapid Fire ends in 2 s: Readiness: " .. tostring(k))
+AURAS.player = { aura(61847), aura(19506) }; FireEvent("UNIT_AURA", "player")
+k = reco(); check(k == "steady", "Rapid Fire not up: no Readiness")
+-- AoE: hostile units from the combat log
+allCd(); cd(MULTI, nil); cd(AIMED, nil)
+for i = 1, 2 do CombatLog("RANGE_DAMAGE", "GUID-player", "Kahuchan", "GUID-mob" .. i, "Mob", 75, S(75), 1, 500, 0, 1) end
+k = reco(); check(k == "multi" and M.hunState.enemies == 2, "2 enemies: Multi-Shot instead of Aimed: " .. tostring(k))
+for i = 3, 5 do FireEvent("COMBAT_LOG_EVENT_UNFILTERED", GetTime(), "SPELL_DAMAGE", "GUID-mob" .. i, "Mob", 0xa48, "GUID-player", "Kahuchan", 0x511, 1, "Hit", 1, 500) end
+k = reco(); check(k == "multi" and M.hunState.enemies == 5, "5 enemies: Multi-Shot first: " .. tostring(k))
+cd(MULTI, 6, 10); cd(AIMED, 6, 10); k, n = reco(); check(k == "volley" and has(n, VOLLEY), "5 enemies, Multi on cooldown: Volley: " .. tostring(k))
+MOVING = true; k = reco(); check(k ~= "volley", "moving: no Volley"); MOVING = nil
+Slash("aoe aus"); k = reco(); check(k ~= "volley" and k ~= "multi" and MH.db.profile.hunMmAoeMode == "off", "/ch aoe aus: single target: " .. tostring(k))
+Slash("aoe auto"); Tick(5); upd(); check(M.hunState.enemies == 0 and not M.hunState.aoe, "4 s later: no enemies counted")
+-- Hunter's Mark when none is on the target
+DEBUFFS.target = { aura(49001, 15) }; FireEvent("UNIT_AURA", "target"); k = reco(); check(k == "mark", "no mark: Hunter's Mark: " .. tostring(k))
+DEBUFFS.target = { aura(53338, 200), aura(49001, 15) }; FireEvent("UNIT_AURA", "target")
+-- low level: no Steady, Chimera, Aimed, Kill Shot, Readiness learned
+allCd(); cd(ARC, nil)
+for _, id in ipairs({ 49052, 49051, 34120, 56641, 53209, 61006, 61005, 53351, 23989 }) do KNOWN[id] = false end
+for _, id in ipairs({ 49050, 49049, 27065, 20904, 20903, 20902, 20901, 20900, 19434 }) do KNOWN[id] = false end
+k = reco(); check(k == "arcane", "without Steady Shot: Arcane as the filler: " .. tostring(k))
+cd(ARC, 4, 6); cd(MULTI, nil); k = reco(); check(k == "multi", "without Aimed: Multi-Shot (SimC): " .. tostring(k))
+cd(MULTI, 6, 10); k = reco(); check(k == nil, "nothing ready: only Auto Shot")
+KNOWN = {}
+-- range: too close -> nothing (the shared note)
+SPELL_RANGE[S(75)] = 0; k = reco(); check(k == nil, "too close: no shot"); SPELL_RANGE = {}
+-- info and debug line, status, options, slash commands
+upd(); check(M.KR.info.__text:find("|T", 1, true) ~= nil, "info line with sting/Chimera timers: " .. tostring(M.KR.info.__text))
+MH.db.profile.debugMode = true; upd(); check(M.KR.debugInfo.__text:find("mm: chim=", 1, true), "debug line: " .. tostring(M.KR.debugInfo.__text)); MH.db.profile.debugMode = false
+local o = opts()
+local g = o.args.hunter_mm
+check(g ~= nil and g.hidden() == false, "MM option group shown")
+for key, a in pairs(g.args) do
+  if type(a.name) == "function" then check(type(a.name()) == "string", "option name: " .. key) end
+  if type(a.desc) == "function" then check(type(a.desc()) == "string", "option desc: " .. key) end
+  if a.values then check(type(a.values()) == "table", "option values: " .. key) end
+end
+endCombat()
+g.args.hunMmTrueshot.set(nil, false); upd(); check(not buffShown("hun_mm_tsa"), "Trueshot Aura entry off"); g.args.hunMmTrueshot.set(nil, true); upd()
+check(buffShown("hun_mm_tsa"), "Trueshot Aura entry on again")
+local p = MH.db.profile
+check(p.hunMmAoeMode == "auto" and p.hunMmMultiCount == 2 and p.hunMmVolleyCount == 4 and p.hunMmArcane == "auto" and p.hunMmSilencing == "damage", "MM defaults")
+local before = #OUT
+for _, cmd in ipairs({ "treff", "mm", "aoe", "aoe xyz", "aoe auto", "help" }) do Slash(cmd) end
+check(#OUT > before + 6, "MM slash commands print")
+check(p.hunMmAoeMode == "auto", "aoe auto restored")
+hunBase(); RATINGS[25] = nil; GLYPHS[1] = nil; fresh()
 check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "HUN MM_ROTA OK"
 '''
