@@ -4748,15 +4748,87 @@ MM_PARTS = (("mm_rota", HUNCOMMON + MM_ROTA),)
 # ===== END MM block =====
 
 # ===== BEGIN SV block: Survival (Ueberleben) - owned by the SV spec, replace only this block =====
-# Placeholder until the SV rotation exists: mode, update without errors, shared state set.
+# Survival: buttons and bar, defaults and options, the priority (Kill Shot, Explosive Shot, Black Arrow,
+# Serpent Sting, Aimed Shot, Steady Shot), the wait windows, the Steady Shot brake, Lock and Load without
+# clipping the Explosive Shot dot (gap filled by an instant, else wait), no Arcane Shot with Explosive Shot,
+# moving, AoE toggle, side glows (Rapid Fire, Kill Command), status/info/debug lines.
 SV_ROTA = r'''
 hunBase()
 check(M.activeRota == "sv" and M.HunSpec.sv ~= nil, "SV talents: sv mode: " .. tostring(M.activeRota))
-StartAutoShot(); AutoShotCast(); AURAS.player = { aura(61847) }; upd()
-local St = hunState()
-check(St.rota == "sv" and St.spec == M.HunSpec.sv, "state: rota and spec table")
-check(St.autoOn and St.autoNext ~= nil and St.pet and St.aspect == "dragonhawk" and St.aspectOK, "state: Auto Shot clock, pet, aspect")
-startCombat(); upd(5); check(M.hunState and M.hunState.inCombat and M.hunState.rota == "sv", "update runs in combat")
+local ES, BA, AIM, SERP, KS, STEADY, MULTI, ARC, LNL = S(60053), S(63672), S(49050), S(49001), S(61006), S(49052), S(49048), S(49045), S(56453)
+-- buttons, bar, defaults, options
+check(FRAMES.ClassHelperButton_sv_es ~= nil and FRAMES.ClassHelperButton_sv_ba ~= nil, "SV buttons created")
+check(macro("sv_es") == "#showtooltip " .. ES .. "\n/cast [@target,harm,nodead] " .. ES, "Explosive Shot macro: " .. macro("sv_es"))
+check(macro("sv_ba") == "#showtooltip " .. BA .. "\n/cast [@target,harm,nodead] " .. BA, "Black Arrow macro: " .. macro("sv_ba"))
+for _, k in ipairs({ "auto", "mark", "kill", "sv_es", "sv_ba", "serpent", "aimed", "multi", "steady", "arcane", "volley", "kc", "rf", "md", "fd" }) do check(shown(k), "SV bar shows " .. k) end
+check(M.ROTA_SETS.sv[4] == "sv_es" and M.ROTA_SETS.sv[5] == "sv_ba", "SV bar order: Kill Shot, Explosive Shot, Black Arrow")
+local p = MH.db.profile
+check(p.hunSvBuild == "auto" and p.hunSvEsWait == 0.5 and p.hunSvAntiClip == true and p.hunSvAoe == false, "SV defaults")
+local o = opts()
+check(o.args.hunter_sv.hidden() == false and o.args.hunter_sv.args.hunSvBuild.values().aimed ~= nil, "SV option group shown, build values")
+local function cd(name, left, dur) COOLDOWNS[name], COOLDOWN_DURATION[name] = left, dur end
+local function tgt(...) DEBUFFS.target = { ... }; FireEvent("UNIT_AURA", "target") end
+local function me(...) AURAS.player = { aura(61847), ... }; FireEvent("UNIT_AURA", "player") end
+StartAutoShot(); AutoShotCast(); me(); startCombat()
+tgt(aura(49001, 12))
+-- priority
+local k, n = reco(); check(k == "sv_es" and st("sv_es") == "glow", "all ready: Explosive Shot: " .. tostring(k))
+cd(ES, 4, 6); k = reco(); check(k == "sv_ba", "Explosive Shot on cooldown: Black Arrow: " .. tostring(k))
+cd(BA, 20, 30); tgt(); k = reco(); check(k == "serpent", "Serpent Sting missing: Serpent Sting: " .. tostring(k))
+tgt(aura(49001, 12, 0, "raid2")); k = reco(); check(k == "serpent", "another hunter's Serpent Sting: still mine: " .. tostring(k))
+tgt(aura(49001, 12)); k = reco(); check(k == "aimed", "Serpent up: Aimed Shot: " .. tostring(k))
+cd(AIM, 5, 10); k = reco(); check(k == "steady", "nothing due: Steady Shot: " .. tostring(k))
+cd(ARC, 0); k = reco(); check(k ~= "arcane", "never Arcane Shot with Explosive Shot (shared cooldown)")
+-- wait windows and the Steady Shot brake (stub Steady Shot: 2.0 s)
+cd(ES, 0.3, 6); k, n = reco(); check(k == "sv_es" and st("sv_es") == "prep" and has(n, ES), "Explosive Shot in 0.3 s: wait, blue: " .. tostring(k) .. " " .. n)
+cd(ES, 1.0, 6); k, n = reco(); check(k == "sv_es" and st("sv_es") == "prep" and st("steady") ~= "glow", "Explosive Shot in 1.0 s: no Steady Shot (would push it 1.0 s): " .. tostring(k))
+cd(ES, 1.6, 6); k = reco(); check(k == "steady", "Explosive Shot in 1.6 s: Steady Shot (pushes it 0.4 s): " .. tostring(k))
+cd(ES, 1.0, 6); cd(AIM, nil); k = reco(); check(k == "aimed", "Explosive Shot in 1.0 s, Aimed ready: Aimed Shot: " .. tostring(k))
+cd(AIM, 0.2, 10); cd(ES, 4, 6); k = reco(); check(k == "aimed" and st("aimed") == "prep", "Aimed Shot in 0.2 s: wait: " .. tostring(k))
+cd(AIM, 5, 10)
+p.hunSvEsWait = 0; cd(ES, 0.3, 6); cd(AIM, nil); k = reco(); check(k == "aimed", "wait window 0: Aimed Shot instead of waiting for Explosive Shot: " .. tostring(k)); p.hunSvEsWait = 0.5; cd(AIM, 5, 10)
+-- Kill Shot
+cd(ES, nil); TARGET_HP = 15; k = reco(); check(k == "kill" and st("kill") == "urgent", "target 15 %: Kill Shot before Explosive Shot: " .. tostring(k))
+cd(KS, 0.2, 15); k = reco(); check(k == "kill" and st("kill") == "prep", "Kill Shot in 0.2 s: wait for it: " .. tostring(k))
+cd(KS, 5, 15); k = reco(); check(k == "sv_es", "Kill Shot on cooldown: Explosive Shot: " .. tostring(k))
+TARGET_HP = 30; cd(KS, nil); k = reco(); check(k ~= "kill", "target 30 %: no Kill Shot")
+TARGET_HP = 100
+-- Lock and Load: never clip the own Explosive Shot dot
+me(aura(56453, 10, 2)); tgt(aura(49001, 12), aura(60053, 1.2)); cd(AIM, nil)
+k, n = reco(); check(k == "aimed" and st("sv_es") == "prep" and has(n, AIM), "LnL, own dot ticking: Aimed Shot fills the gap, ES blue: " .. tostring(k) .. " " .. n)
+cd(AIM, 5, 10); k, n = reco(); check(k == "sv_es" and st("sv_es") == "prep", "LnL gap without a due instant: wait (no Steady Shot): " .. tostring(k) .. " " .. n)
+tgt(aura(49001, 12), aura(60053, 1.2, 0, "raid3")); k, n = reco(); check(k == "sv_es" and st("sv_es") == "urgent" and has(n, "2"), "another hunter's dot does not block, LnL: urgent: " .. tostring(k) .. " " .. n)
+check(has(M.KR.info.__text, "LnL 2"), "info line shows LnL: " .. tostring(M.KR.info.__text))
+tgt(aura(49001, 12)); FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", ES, "", 1)
+k = reco(); check(k ~= "sv_es" or st("sv_es") == "prep", "ES just cast, dot not shown yet: no second one: " .. tostring(k))
+Tick(2.1); k = reco(); check(k == "sv_es" and st("sv_es") == "urgent", "2 s later: second LnL Explosive Shot: " .. tostring(k))
+me(aura(56453, 0.9, 1)); tgt(aura(49001, 12), aura(60053, 1.2)); k = reco(); check(k == "sv_es", "LnL ends before the dot: shoot anyway (save the charge): " .. tostring(k))
+me(aura(56453, 10, 2)); tgt(aura(49001, 12), aura(60053, 1.2)); p.hunSvAntiClip = false
+k = reco(); check(k == "sv_es", "anti-clip off: Explosive Shot at once: " .. tostring(k)); p.hunSvAntiClip = true
+me(); tgt(aura(49001, 12))
+-- leveling without Explosive Shot: Arcane Shot is allowed
+for _, id in ipairs({ 60053, 60052, 60051, 53301 }) do KNOWN[id] = false end
+cd(BA, 20, 30); cd(AIM, 5, 10); k = reco(); check(k == "arcane", "no Explosive Shot learned: Arcane Shot: " .. tostring(k))
+KNOWN = {}
+-- moving: instants only
+cd(ES, 4, 6); MOVING = true; k, n = reco(); check(k == nil and has(n, M.L("Beim Laufen: nur Sofortsch\195\188sse")), "moving, only Steady possible: nothing: " .. tostring(k) .. " " .. n)
+cd(ES, nil); k = reco(); check(k == "sv_es", "moving: Explosive Shot (instant): " .. tostring(k))
+MOVING = false
+-- build and AoE
+cd(ES, 4, 6); cd(AIM, nil); p.hunSvBuild = "multi"; k = reco(); check(k == "multi", "build multi: Multi-Shot: " .. tostring(k)); p.hunSvBuild = "auto"
+Slash("aoe an"); check(p.hunSvAoe == true, "/ch aoe an: on")
+cd(BA, nil); k = reco(); check(k == "multi", "AoE: Multi-Shot before Black Arrow: " .. tostring(k))
+cd(AIM, 5, 10); cd(MULTI, 5, 10); cd(BA, 20, 30); k = reco(); check(k == "volley", "AoE, nothing due: Volley as filler: " .. tostring(k))
+Slash("aoe aus"); check(p.hunSvAoe == false, "/ch aoe aus: off")
+k = reco(); check(k == "steady", "AoE off: Steady Shot again: " .. tostring(k))
+-- side glows: Rapid Fire and Kill Command off the GCD
+check(st("rf") == "glow" and st("kc") == "glow", "Rapid Fire and Kill Command ready: glow next to it")
+cd(S(3045), 100, 300); cd(S(34026), 30, 60); k = reco(); check(st("rf") ~= "glow" and st("kc") ~= "glow", "on cooldown: no glow")
+-- out of range / too close: nothing (shared note)
+SPELL_RANGE[S(75)] = 0; k = reco(); check(k == nil, "too close: no shot"); SPELL_RANGE = {}
+-- status, debug
+local b = #OUT; Slash("jaeger"); check(#OUT >= b + 7, "/ch jaeger with SV lines")
+p.debugMode = true; upd(); check(has(M.KR.debugInfo.__text, "sv es="), "debug line with SV fields: " .. tostring(M.KR.debugInfo.__text)); p.debugMode = false
 endCombat(); hunBase()
 check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "HUN SV_ROTA OK"
