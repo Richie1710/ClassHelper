@@ -85,6 +85,12 @@ local SPELLS = {
   [6795]={"Knurren","Growl"}, [5209]={"Herausforderndes Gebr\195\188ll","Challenging Roar"}, [50334]={"Berserker","Berserk"},
   [22812]={"Baumrinde","Barkskin"}, [61336]={"\195\156berlebensinstinkte","Survival Instincts"}, [22842]={"Rasende Regeneration","Frenzied Regeneration"},
   [5229]={"Wutanfall","Enrage"}, [8983]={"Hieb","Bash"},
+  -- Druid (cat): every rank shares the name, like the client
+  [48566]={"Zerfleischen (Katze)","Mangle (Cat)"}, [48565]={"Zerfleischen (Katze)","Mangle (Cat)"},
+  [48572]={"Schreddern","Shred"}, [48571]={"Schreddern","Shred"}, [48574]={"Krallenhieb","Rake"}, [48573]={"Krallenhieb","Rake"},
+  [49800]={"Zerfetzen","Rip"}, [49799]={"Zerfetzen","Rip"}, [48577]={"Wilder Biss","Ferocious Bite"},
+  [52610]={"Wildes Br\195\188llen","Savage Roar"}, [50213]={"Tigerfuror","Tiger's Fury"}, [50212]={"Tigerfuror","Tiger's Fury"},
+  [62078]={"Prankenhieb (Katze)","Swipe (Cat)"}, [49802]={"Verst\195\188mmeln","Maim"}, [16870]={"Freizaubern","Clearcasting"},
   [48469]={"Mal der Wildnis","Mark of the Wild"}, [48470]={"Gabe der Wildnis","Gift of the Wild"},
   -- Druid (owl / Balance): every rank shares the name; cast = ms as GetSpellInfo returns them (CAST_MS overrides, haste-adjusted in the client)
   [24858]={"Mondkingestalt","Moonkin Form"}, [33891]={"Baum des Lebens","Tree of Life"},
@@ -295,6 +301,11 @@ PLAYER_MANA, PLAYER_MANA_MAX, TARGET_HP = 30000, 30000, 100
 -- runic power (power type 6, Death Knight): PLAYER_RP / PLAYER_RP_MAX
 PLAYER_RP, PLAYER_RP_MAX = 0, 100
 function UnitPower(u, t) if u == "player" then if t == 6 then return PLAYER_RP end return PLAYER_MANA end return 0 end
+-- combo points on the target (druid cat, rogue): COMBO
+COMBO = 0
+function GetComboPoints(u, t) if u == "player" and t == "target" and UnitExists("target") then return COMBO or 0 end return 0 end
+-- global error strings of the client (UI_ERROR_MESSAGE text)
+SPELL_FAILED_NOT_BEHIND = "You must be behind your target."
 function UnitPowerMax(u, t) if u == "player" then if t == 6 then return PLAYER_RP_MAX end return PLAYER_MANA_MAX end return 0 end
 -- Death Knight runes: slots 1-2 Blood, 3-4 Unholy, 5-6 Frost (like the client). RUNE_CD[i] = seconds
 -- left (nil/0 = ready), RUNE_DUR = full recharge; RUNE_TYPES[i] = 1 Blood, 2 Unholy, 3 Frost, 4 Death

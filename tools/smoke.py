@@ -2202,6 +2202,7 @@ OUT[#OUT + 1] = "DEFENSIVE OK"
 # Druid (bear): own Lua state per language, class and talents fixed at login (Feral Combat most points).
 # ---------------------------------------------------------------------------------------------
 BEAR_SET = '{ "croar", "growl", "sinst", "bark", "frenz", "enrage", "ff", "mangle", "lacerate", "berserk", "maul", "swipe", "bash" }'
+CAT_SET = '{ "c_ff", "c_tf", "c_berserk", "c_sr", "c_rip", "c_fb", "c_mangle", "c_rake", "c_shred", "c_swipe", "c_maim" }'
 
 # Login without a form (no bar), shapeshifting, mode setting, talents, combat switch, buttons, buff bar,
 # options, slash commands.
@@ -2237,9 +2238,17 @@ AURAS.player = {}
 FRAMES.ClassHelperBuff_dru_motw.__scripts.OnEnter(FRAMES.ClassHelperBuff_dru_motw)
 FRAMES.ClassHelperBuff_dru_form.__scripts.OnEnter(FRAMES.ClassHelperBuff_dru_form)
 
--- cat form: still no bar; bear form: the bar appears (Feral Combat has most points)
+-- cat form: the cat bar (Feral Combat has most points, the form decides between bear and cat)
 PLAYER_FORM = 768; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
-check(M.activeRota == "none" and not ClassHelperFrame.__shown, "cat form: no bar")
+check(M.activeRota == "cat" and ClassHelperFrame.__shown, "cat form: cat bar: " .. tostring(M.activeRota))
+for _, k in ipairs(''' + CAT_SET + r''') do check(shown(k), "cat button shown: " .. k) end
+for _, k in ipairs(''' + BEAR_SET + r''') do check(not shown(k), "bear button hidden in cat form: " .. k) end
+check(buffShown("dru_form_cat") and not buffShown("dru_form") and not buffShown("dru_form_owl") and isGreen(B("dru_form_cat")), "cat form: cat form entry (green), no bear entry")
+check(B("dru_form_cat").__attr.macrotext == "/cast !" .. S(768), "cat form macro never cancels the form: " .. tostring(B("dru_form_cat").__attr.macrotext))
+check(B("flask").flaskKey == "endlessrage", "cat flask: Endless Rage: " .. tostring(B("flask").flaskKey))
+FRAMES.ClassHelperBuff_dru_form_cat.__scripts.OnEnter(FRAMES.ClassHelperBuff_dru_form_cat)
+PLAYER_FORM = nil; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+check(M.activeRota == "none" and buffShown("dru_form_cat") and not buffShown("dru_form"), "no form after cat: the cat entry stays (Feral form used last)")
 PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
 check(M.activeRota == "bear" and ClassHelperFrame.__shown, "Dire Bear Form: bear bar: " .. tostring(M.activeRota))
 for _, k in ipairs(''' + BEAR_SET + r''') do check(shown(k), "bear button shown: " .. k) end
@@ -2507,6 +2516,174 @@ INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
 check(next(M.druTrack.me) == nil and next(M.druTrack.loose) == nil, "tracking reset after combat")
 check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "BEAR_TAUNT OK"
+'''
+
+CATCOMMON = r'''
+ME = { name = "Kahuchan", class = "DRUID" }
+TANKY = { name = "Tanky", class = "WARRIOR" }
+function deb(id, count, remain, caster) return { S(id), count or 0, GetTime() + remain, id, caster } end
+function buff(id, remain) return { S(id), 0, GetTime() + remain, id } end
+function catBase()
+  INCOMBAT = false
+  PLAYER_TALENTS = { 8, 55, 16 }; PLAYER_FORM = 768; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+  INCOMBAT = true
+  AURAS.player = {}; DEBUFFS = { player = {}, target = {} }; THREAT = {}
+  COOLDOWNS, RANGE, USABLE, SPELL_RANGE, KNOWN, CURRENT, CASTING = {}, {}, {}, {}, {}, {}, {}
+  COOLDOWN_DURATION = {}
+  for id, d in pairs({ [16857] = 6, [50213] = 30, [50334] = 180, [49802] = 10 }) do COOLDOWN_DURATION[S(id)] = d end
+  PLAYER_MANA, PLAYER_HP, TARGET_HP, NOTARGET, COMBO = 60, nil, 100, nil, 0
+  TARGETNAME, TARGETGUID, TARGETTARGET = "Training Dummy", nil, TANKY
+  RAID = { ME, TANKY }
+  local p = MH.db.profile
+  p.druCatAoeMode, p.druCatAoeCount, p.druCatTFEnergy, p.druCatBerserk, p.druCatFFFiller, p.druCatFrontCheck, p.druCatMaim = "auto", 3, 30, true, true, true, false
+  for k in pairs(M.lastCastAt) do M.lastCastAt[k] = nil end
+  M.DruCatReset(); M.druCat.notBehindAt = nil
+end
+function reco() upd(2); OUT[#OUT + 1] = "CATNOTE " .. tostring(M.druReco) .. " " .. tostring(M.druNote); return M.druReco, M.druNote end
+function st(k) return M.buttons[k] and M.buttons[k].state end
+-- the usual state: Faerie Fire, Mangle, own Rake and Rip on the target, Savage Roar on me (rip = false: no Rip)
+function full(rip, rake, sr, mgl)
+  DEBUFFS.target = { deb(16857, 0, 200), deb(48566, 0, mgl or 50), deb(48574, 0, rake or 8) }
+  if rip ~= false then DEBUFFS.target[4] = deb(49800, 0, rip or 15) end
+  AURAS.player = sr and sr > 0 and { buff(52610, sr) } or {}
+end
+-- 3.3.5 combat log: I hit a hostile unit
+function iHit(guid) FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE", "GUID-player", "Kahuchan", 0x511, guid, "Mob", 0xa48, 100, 0) end
+'''
+
+# Cat (Feral damage): priority (SimC 3.3.3 cat list), pooling, Shred from behind, own bleeds, time to die, AoE,
+# buttons, options and slash commands.
+CAT_ROTA = r'''
+upd()
+local p = MH.db.profile
+catBase(); INCOMBAT = false
+check(M.activeRota == "cat", "cat bar for the rotation tests: " .. tostring(M.activeRota))
+check(p.druCatAoeMode == "auto" and p.druCatTFEnergy == 30 and p.druCatBerserk == true and p.druCatFFFiller == true and p.druCatFrontCheck == true and p.druCatMaim == false, "cat defaults")
+-- macros: names from GetSpellInfo, own keys (the bear bar keeps ff / mangle / berserk / swipe)
+check(macro("c_shred") == "#showtooltip " .. S(48572) .. "\n/cast [@target,harm,nodead] " .. S(48572), "Shred macro: " .. macro("c_shred"))
+check(macro("c_mangle"):find(S(48566), 1, true) and macro("c_rip"):find(S(49800), 1, true) and macro("c_rake"):find(S(48574), 1, true), "Mangle (Cat), Rip, Rake macros")
+check(macro("c_sr") == "#showtooltip " .. S(52610) .. "\n/cast " .. S(52610) and macro("c_tf"):find(S(50213), 1, true) and macro("c_swipe"):find(S(62078), 1, true), "Roar, Tiger's Fury, Swipe (Cat) macros")
+check(macro("c_ff"):find("/cast [@target,harm,nodead] " .. S(16857), 1, true) and macro("c_fb"):find(S(48577), 1, true) and macro("c_maim"):find(S(49802), 1, true), "Faerie Fire (Feral), Bite, Maim macros")
+-- pull: Faerie Fire (Feral) while the debuff is missing
+local k, n = reco(); check(k == "c_ff" and st("c_ff") == "glow" and n:find(S(16857), 1, true), "pull: Faerie Fire (Feral): " .. tostring(k) .. " " .. tostring(n))
+INCOMBAT = true; FireEvent("PLAYER_REGEN_DISABLED")
+k = reco(); check(k == "c_ff", "in combat the debuff is missing: Faerie Fire: " .. tostring(k))
+DEBUFFS.target = { deb(770, 0, 200) }
+k, n = reco(); check(k == "c_mangle" and n:find(S(48566), 1, true), "Faerie Fire (Balance) counts; Mangle debuff missing: " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 200), deb(46857, 0, 50) }
+k = reco(); check(k == "c_rake", "Trauma counts as the Mangle debuff: Rake: " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 200), deb(48564, 0, 0.5) }
+k = reco(); check(k == "c_mangle", "Mangle (Bear) debuff ends within 1 s: Mangle (Cat): " .. tostring(k))
+DEBUFFS.target = { deb(16857, 0, 200), deb(48566, 0, 50), deb(48574, 0, 8, "raid2") }
+k = reco(); check(k == "c_rake", "another druid's Rake is not mine: Rake: " .. tostring(k))
+-- 0 CP, no Roar: Shred builds (SimC: Rip <= 2 s lets Shred spend)
+full(false, 8, 0); COMBO = 0
+k, n = reco(); check(k == "c_shred" and st("c_shred") == "glow", "0 CP: Shred: " .. tostring(k) .. " " .. tostring(n))
+COMBO = 1; k, n = reco(); check(k == "c_sr" and n:find(S(52610), 1, true), "1 CP, no Roar: Savage Roar: " .. tostring(k) .. " " .. tostring(n))
+full(15, 8, 0.8); COMBO = 2; k = reco(); check(k == "c_sr", "Roar ends within 1 s: renew with 2 CP: " .. tostring(k))
+-- 5 CP: Rip when it is missing, never clipped
+full(false, 8, 25); COMBO = 5; k, n = reco(); check(k == "c_rip" and st("c_rip") == "glow", "5 CP, no Rip: Rip: " .. tostring(k))
+DEBUFFS.target[4] = deb(49800, 0, 10, "raid2"); k = reco(); check(k == "c_rip", "another druid's Rip is not mine: Rip: " .. tostring(k))
+-- Bite with 5 CP only while Rip >= 8 s and Roar >= 11 s
+full(15, 8, 25); COMBO = 5; k, n = reco(); check(k == "c_fb" and n:find(S(48577), 1, true), "5 CP, Rip 15 s, Roar 25 s: Ferocious Bite: " .. tostring(k))
+full(15, 8, 10); COMBO = 5; k = reco(); check(k == "c_shred", "5 CP, Roar 10 s (< 11 for Bite, > 8 for an early Roar), Rip 15 s: Shred: " .. tostring(k))
+full(15, 8, 8); COMBO = 5; k = reco(); check(k == "c_sr", "5 CP, Roar 8 s, Rip 15 s: Roar early (desync) instead of Bite: " .. tostring(k))
+-- Roar desync: early Roar with >= 3 CP, Roar <= 8 s, Rip - Roar >= -3
+full(10, 8, 7); COMBO = 3; k, n = reco(); check(k == "c_sr", "3 CP, Roar 7 s, Rip 10 s: Roar early: " .. tostring(k) .. " " .. tostring(n))
+full(3, 8, 7); COMBO = 3; COOLDOWNS[S(50213)] = 20; k = reco(); check(k ~= "c_sr", "Rip 3 s, Roar 7 s (rip - roar = -4): no early Roar: " .. tostring(k))
+full(10, 8, 7); COMBO = 2; k = reco(); check(k ~= "c_sr", "2 CP: no early Roar: " .. tostring(k))
+-- pooling: Shred only from 80 energy (or Clearcasting, Rip <= 2 s, Berserk, Tiger's Fury soon)
+full(5, 8, 20); COMBO = 5; COOLDOWNS[S(50213)] = 20; COOLDOWNS[S(50334)] = 100; COOLDOWNS[S(16857)] = 4
+k, n = reco(); check(k == "c_shred" and st("c_shred") == "prep" and n:find("60", 1, true), "5 CP, Rip 5 s, energy 60: pool for Shred (blue): " .. tostring(k) .. " " .. tostring(st("c_shred")) .. " " .. tostring(n))
+COMBO = 2; k = reco(); check(k == "c_shred" and st("c_shred") == "prep", "2 CP, energy 60: pool: " .. tostring(k))
+PLAYER_MANA = 80; k = reco(); check(k == "c_shred" and st("c_shred") == "glow", "energy 80: Shred: " .. tostring(k) .. " " .. tostring(st("c_shred")))
+PLAYER_MANA = 60; COOLDOWNS[S(50213)] = 2; k = reco(); check(k == "c_shred" and st("c_shred") == "glow", "Tiger's Fury ready within 3 s: Shred now: " .. tostring(k))
+COOLDOWNS[S(50213)] = 20; AURAS.player = { buff(52610, 20), buff(16870, 10) }
+k, n = reco(); check(k == "c_shred" and st("c_shred") == "glow" and n:find(S(16870), 1, true), "Clearcasting: Shred: " .. tostring(k) .. " " .. tostring(n))
+AURAS.player = { buff(52610, 20), buff(50334, 10) }; k = reco(); check(k == "c_shred" and st("c_shred") == "glow", "Berserk: Shred without pooling: " .. tostring(k))
+-- energy short: Faerie Fire (Feral) fills the gap (not in Berserk, not with Clearcasting)
+full(5, 8, 20); COMBO = 2; PLAYER_MANA = 60; COOLDOWNS[S(16857)] = nil
+k, n = reco(); check(k == "c_ff" and n:find(S(48572), 1, true), "pooling at 60 energy (target 80): Faerie Fire filler, Shred next: " .. tostring(k) .. " " .. tostring(n))
+PLAYER_MANA = 75; k = reco(); check(k == "c_shred" and st("c_shred") == "prep", "pooling at 75 (80 within a second): no filler: " .. tostring(k))
+full(1.5, 8, 20); COMBO = 2; PLAYER_MANA = 35; USABLE[S(48572)] = false
+k = reco(); check(k == "c_shred" and st("c_shred") == "prep", "Rip 1.5 s, energy 35, Shred (42) affordable within a second: blue, no filler: " .. tostring(k))
+PLAYER_MANA = 25
+k, n = reco(); check(k == "c_ff" and n:find(S(48572), 1, true), "energy 25, Shred needs 42: Faerie Fire filler, Shred next: " .. tostring(k) .. " " .. tostring(n))
+AURAS.player = { buff(52610, 20), buff(50334, 10) }; k = reco(); check(k ~= "c_ff", "Berserk: no filler: " .. tostring(k)); AURAS.player = { buff(52610, 20) }
+p.druCatFFFiller = false; k = reco(); check(k == "c_shred" and st("c_shred") == "prep", "filler off: Shred blue: " .. tostring(k)); p.druCatFFFiller = true
+COOLDOWNS[S(16857)] = 4; k = reco(); check(k == "c_shred", "Faerie Fire on cooldown: pool: " .. tostring(k))
+COOLDOWNS = { [S(50213)] = 20 }; USABLE = {}
+-- Tiger's Fury at <= 30 energy, not in Berserk; Berserk at >= 80 energy without Tiger's Fury
+full(15, 8, 20); COMBO = 2; COOLDOWNS = {}; PLAYER_MANA = 25
+k, n = reco(); check(k == "c_tf" and n:find("25", 1, true), "energy 25: Tiger's Fury: " .. tostring(k) .. " " .. tostring(n))
+AURAS.player = { buff(52610, 20), buff(50334, 10) }; k = reco(); check(k ~= "c_tf", "Berserk up: no Tiger's Fury: " .. tostring(k))
+p.druCatTFEnergy = 20; AURAS.player = { buff(52610, 20) }; k = reco(); check(k ~= "c_tf", "threshold 20: no Tiger's Fury at 25: " .. tostring(k)); p.druCatTFEnergy = 30
+PLAYER_MANA = 85; k = reco(); check(k == "c_berserk", "energy 85: Berserk: " .. tostring(k))
+AURAS.player = { buff(52610, 20), buff(50213, 5) }; k = reco(); check(k ~= "c_berserk", "Tiger's Fury buff up: no Berserk: " .. tostring(k))
+AURAS.player = { buff(52610, 20) }; p.druCatBerserk = false; k = reco(); check(k ~= "c_berserk", "Berserk hint off: " .. tostring(k)); p.druCatBerserk = true
+COOLDOWNS[S(50334)] = 100; k = reco(); check(k == "c_shred", "Berserk on cooldown, energy 85: Shred: " .. tostring(k))
+-- Shred needs the caster behind: the target attacks me, or the client's error -> Mangle (Cat)
+TARGETTARGET = ME; k, n = reco(); check(k == "c_mangle" and n:find(S(48572), 1, true), "the target attacks me: Mangle instead of Shred: " .. tostring(k) .. " " .. tostring(n))
+p.druCatFrontCheck = false; k = reco(); check(k == "c_shred", "front check off: Shred: " .. tostring(k)); p.druCatFrontCheck = true
+TARGETTARGET = TANKY; FireEvent("UI_ERROR_MESSAGE", SPELL_FAILED_NOT_BEHIND)
+k = reco(); check(k == "c_mangle", "error 'must be behind': Mangle: " .. tostring(k))
+upd(14); k = reco(); check(k == "c_shred", "2 s later: Shred again: " .. tostring(k))
+FireEvent("UI_ERROR_MESSAGE", "Not enough energy"); k = reco(); check(k == "c_shred", "another error: Shred stays: " .. tostring(k))
+-- time to die: no Rip / Rake on a dying target, Bite at the end
+local ttd = M.TargetTTD; M.TargetTTD = function() return 5 end
+full(false, 8, 25); COMBO = 5; PLAYER_MANA = 60; k = reco(); check(k == "c_fb", "target dies in 5 s, 5 CP: Bite instead of Rip: " .. tostring(k))
+COMBO = 2; DEBUFFS.target = { deb(16857, 0, 200), deb(48566, 0, 50) }; k = reco(); check(k == "c_shred", "target dies in 5 s: no Rake, Shred: " .. tostring(k))
+M.TargetTTD = function() return 0.8 end; COMBO = 4; k = reco(); check(k == "c_fb", "dies within 1 s, 4 CP: Bite: " .. tostring(k))
+M.TargetTTD = ttd
+-- Maim on a casting target (option)
+full(15, 8, 25); COMBO = 2; CASTING.target = { "Frostbolt", 0, 2000 }
+k = reco(); check(k ~= "c_maim", "Maim off by default: " .. tostring(k))
+p.druCatMaim = true; k = reco(); check(k == "c_maim" and st("c_maim") == "urgent", "casting target, Maim on: " .. tostring(k))
+COMBO = 0; k = reco(); check(k ~= "c_maim", "no combo points: no Maim: " .. tostring(k)); CASTING = {}; p.druCatMaim = false
+-- AoE: /ch aoe goes to the cat setting while the cat bar is up; Swipe (Cat), Roar with few points
+local bearAoe = p.druAoeMode
+Slash("aoe an"); check(p.druCatAoeMode == "on" and p.druAoeMode == bearAoe, "/ch aoe an in cat form: cat setting only")
+full(15, 8, 20); COMBO = 0; PLAYER_MANA = 60
+k, n = reco(); check(k == "c_swipe" and n:find(S(62078), 1, true), "AoE: Swipe (Cat): " .. tostring(k))
+check(M.KR.info.__text:find("AoE", 1, true), "info line shows AoE")
+AURAS.player = {}; COMBO = 2; k = reco(); check(k == "c_sr", "AoE, no Roar, 2 CP: Roar: " .. tostring(k))
+COMBO = 0; k = reco(); check(k == "c_shred", "AoE, no Roar, 0 CP: one builder: " .. tostring(k))
+Slash("aoe auto"); check(p.druCatAoeMode == "auto", "/ch aoe auto")
+full(15, 8, 20); COMBO = 2; k = reco(); check(k ~= "c_swipe", "auto, nothing hit: single target: " .. tostring(k))
+iHit("GUID-m1"); iHit("GUID-m2"); k = reco(); check(k ~= "c_swipe", "auto, 2 enemies: single target: " .. tostring(k))
+iHit("GUID-m3"); k = reco(); check(k == "c_swipe", "auto, 3 enemies hit: Swipe: " .. tostring(k))
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "UNIT_DIED", nil, nil, 0, "GUID-m3", "Mob", 0xa48); k = reco(); check(k ~= "c_swipe", "one died: single target: " .. tostring(k))
+FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SWING_DAMAGE"); FireEvent("COMBAT_LOG_EVENT_UNFILTERED", 0, "SPELL_DAMAGE", "GUID-x", "X", nil, "GUID-player", "Kahuchan", nil)
+-- info line: energy, combo points, timers; no target; not in Cat Form
+full(15, 8, 20); COMBO = 3; k = reco()
+local info = M.KR.info.__text
+check(info:find("60", 1, true) and info:find("3", 1, true) and info:find("spell52610", 1, true) and info:find("spell49800", 1, true), "info line: energy, CP, Roar / Rip icons: " .. tostring(info))
+NOTARGET = true; k = reco(); check(k == nil, "no target: nothing: " .. tostring(k)); NOTARGET = nil
+PLAYER_FORM = 9634; FireEvent("UPDATE_SHAPESHIFT_FORM"); k = reco()
+check(M.activeRota == "cat" and k == nil and M.KR.info.__text:find(M.L("Nicht in Katzengestalt - Klick wechselt (bricht sie nie ab)"), 1, true), "bear form in combat: cat bar waits, no advice: " .. tostring(k))
+INCOMBAT = false; FireEvent("PLAYER_REGEN_ENABLED"); upd()
+check(M.activeRota == "bear" and next(M.druCat.units) == nil, "after combat: bear bar, AoE tracking reset")
+PLAYER_FORM = 768; FireEvent("UPDATE_SHAPESHIFT_FORM"); upd()
+-- options, slash commands, the mode select
+local o = opts()
+check(o.args.druidCat.hidden() == false, "cat option group shown")
+for kk, a in pairs(o.args.druidCat.args) do
+  if type(a.name) == "function" then check(type(a.name()) == "string", "option name text: " .. kk) end
+  if type(a.desc) == "function" then check(type(a.desc()) == "string", "option desc text: " .. kk) end
+  if a.values then check(type(a.values()) == "table", "option values: " .. kk) end
+end
+check(o.args.druid.args.druRotationMode.values().cat ~= nil, "mode select offers cat")
+local before = #OUT
+for _, cmd in ipairs({ "help", "katze", "cat", "aoe xyz", "aoe", "aoe auto", "rota" }) do Slash(cmd) end
+check(#OUT > before + 8, "cat slash commands print")
+Slash("rota katze"); check(p.druRotationMode == "cat" and M.activeRota == "cat", "/ch rota katze")
+p.druRotationMode = "auto"
+PLAYER_TALENTS = { 58, 0, 13 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(M.activeRota == "none", "cat form with Balance talents: no bar")
+Slash("rota cat"); upd(); check(M.activeRota == "cat", "fixed cat mode: bar in any Cat Form")
+Slash("rota auto"); PLAYER_TALENTS = { 8, 55, 16 }; FireEvent("PLAYER_TALENT_UPDATE"); upd()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "CAT_ROTA OK"
 '''
 
 # Balance druid logged in without a form: mode dispatcher (bear | owl | none), button sets, buff bar form entry,
@@ -4030,7 +4207,7 @@ CLASS_RUNS = (
     ("PALADIN", "{ 5, 51, 15 }", (("paladin_login", PALADIN_LOGIN), ("pallypower", PALLYPOWER))),
     ("PALADIN", "{ 5, 51, 15 }", (("prot", PROTCOMMON + PROT), ("taunt", PROTCOMMON + TAUNT), ("defensive", PROTCOMMON + DEFENSIVE))),
     ("PALADIN", "{ 5, 11, 55 }", (("retlogin", RETLOGIN), ("ret_rota", RET_ROTA))),
-    ("DRUID", "{ 8, 55, 16 }", (("druid_login", DRUID_LOGIN), ("bear_rota", BEARCOMMON + BEAR_ROTA), ("bear_def", BEARCOMMON + BEAR_DEF), ("bear_taunt", BEARCOMMON + BEAR_TAUNT))),
+    ("DRUID", "{ 8, 55, 16 }", (("druid_login", DRUID_LOGIN), ("bear_rota", BEARCOMMON + BEAR_ROTA), ("bear_def", BEARCOMMON + BEAR_DEF), ("bear_taunt", BEARCOMMON + BEAR_TAUNT), ("cat_rota", CATCOMMON + CAT_ROTA))),
     ("DRUID", "{ 58, 0, 13 }", (("owl_login", OWL_LOGIN), ("owl_rota", OWLCOMMON + OWL_ROTA), ("owl_stats", OWLCOMMON + OWL_STATS), ("owl_round2", OWLCOMMON + OWL_ROUND2))),
     ("PRIEST", "{ 5, 8, 58 }", (("priest_login", PRIEST_LOGIN), ("pri_rota", PRICOMMON + PRI_ROTA), ("pri_def", PRICOMMON + PRI_DEF))),
     ("WARRIOR", "{ 5, 51, 15 }", (("otherclass", OTHERCLASS),)),
@@ -4045,7 +4222,7 @@ GERMAN = re.compile(r"[äöüßÄÖÜ]|\b(Klick|Linksklick|Rechtsklick|gesetzt|g
 version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
-            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OWL_ROUND2 OK", "PRIEST_LOGIN", "PRI_ROTA OK", "PRI_DEF OK", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "BLOOD_OPENER OK", "BLOOD_ROTA OK", "BLOOD_DEF OK", "UNHOLY_ROTA", "GARGOYLE", "UNHOLY_AOE", "|cffff7d0aClassHelper v")
+            "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "CAT_ROTA OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OWL_ROUND2 OK", "PRIEST_LOGIN", "PRI_ROTA OK", "PRI_DEF OK", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "BLOOD_OPENER OK", "BLOOD_ROTA OK", "BLOOD_DEF OK", "UNHOLY_ROTA", "GARGOYLE", "UNHOLY_AOE", "|cffff7d0aClassHelper v")
 MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
 
 

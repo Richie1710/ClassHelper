@@ -1,4 +1,4 @@
--- ClassHelper: Druid shared helpers (WotLK 3.3.5a), used by the bear and the owl (Moonkin) rotation.
+-- ClassHelper: Druid shared helpers (WotLK 3.3.5a), used by the bear, the cat and the owl (Moonkin) rotation.
 -- Cooldown / readiness helpers, the aura scan (target debuffs and own buffs by ID and name) and the
 -- one dispatcher for the events both rotations need (a second assignment to D.<EVENT> would silently
 -- replace the first, so every shared event lives here and calls the optional hooks of the active mode).
@@ -138,11 +138,13 @@ function D.UNIT_AURA(unit) if unit == "target" or unit == "player" then scan.at 
 function D.PLAYER_TARGET_CHANGED() scan.at = nil end
 
 function D.COMBAT_LOG_EVENT_UNFILTERED(...)
-    if M.activeRota == "bear" and M.DruCombatLog then M.DruCombatLog(...) end
+    if M.activeRota == "bear" and M.DruCombatLog then M.DruCombatLog(...)
+    elseif M.activeRota == "cat" and M.DruCatCombatLog then M.DruCatCombatLog(...) end
 end
 
 function D.PLAYER_REGEN_ENABLED()
     if M.DruTrackReset then M.DruTrackReset() end
+    if M.DruCatReset then M.DruCatReset() end
     if M.DruOwlReset then M.DruOwlReset() end
     if M.druLayoutPending and D.LayoutBuffs then D.LayoutBuffs(M.activeRota) end
 end
