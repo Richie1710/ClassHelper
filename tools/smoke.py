@@ -4454,20 +4454,184 @@ OUT[#OUT + 1] = "HUNCOMMON OK"
 '''
 
 # ===== BEGIN BM block: Beast Mastery (Tierherrschaft) - owned by the BM spec, replace only this block =====
-# Placeholder until the BM rotation exists: mode, update without errors, shared state set.
+# BMSPELLS: pet abilities the stub lacks. BMCOMMON: a wolf pet bar (Growl on, Bite off, Call of the Wild on, Furious
+# Howl on), Dragonhawk, Auto Shot on; bmBase() resets the BM state between scenarios.
+# BM_ROTA: Bestial Wrath only with the pet at the target (and blue right before it is ready), Kill Command
+# synced with Bestial Wrath (SimC: during it, or when Bestial Wrath is at least one KC cooldown away; the
+# cooldown read from the client), Call of the Wild / Rapid Fire / trinkets with Bestial Wrath, Kill Shot,
+# Serpent Sting only when mine is missing, Aimed vs. Multi-Shot, the SimC Arcane Shot rule (glyph + ArP),
+# Viper, moving, AoE, Bloodlust, level-62 spells.
+# BM_PET: pet autocast hints (buff entry, note), Call of the Wild modes, Growl in a group, options, slash.
+BMSPELLS = r'''
+AddSpell(52476, "Schlag", "Smack"); AddSpell(55499, "Monstr\195\182ser Biss", "Monstrous Bite"); AddSpell(58611, "Lavaatem", "Lava Breath")
+AddSpell(61198, "Geisterschlag", "Spirit Strike"); AddSpell(55754, "S\195\164urespucke", "Acid Spit"); AddSpell(61684, "Spurt", "Dash")
+AddSpell(23145, "Sturzflug", "Dive"); AddSpell(2649, "Knurren", "Growl"); AddSpell(1742, "Ducken", "Cower")
+'''
+BMCOMMON = r'''
+function petBar()
+  PET_ACTIONS = { { "PET_ACTION_ATTACK", nil, "i", true, false, false, false }, { S(2649), nil, "i", false, false, true, true },
+    { S(52474), nil, "i", false, false, true, false }, { S(53434), nil, "i", false, false, true, true }, { S(64495), nil, "i", false, false, true, true } }
+  PET_ACTION_CD = {}
+end
+function bmBase()
+  hunBase()
+  petBar(); PARTY, RATINGS, GLYPHS, CLASSIFICATION = 0, {}, {}, {}
+  local p = MH.db.profile
+  p.hunBmCotwMode, p.hunBmRfMode, p.hunBmArcane, p.hunBmArpLimit, p.hunBmViperSkip, p.hunBmAoe, p.hunBmPetHints = "bw", "bw", "simc", 800, true, false, true
+  for _, id in ipairs(M.HUN_RANKS.aimed) do KNOWN[id] = false end
+  M.hunBm.kcDur, M.hunBm.glyphAt = nil, -100
+  AURAS.player = { aura(61847) }; StartAutoShot(); AutoShotCast()
+  FireEvent("UNIT_AURA", "player"); FireEvent("UNIT_AURA", "target"); upd()
+end
+function bmCd(id, left, dur) COOLDOWNS[S(id)], COOLDOWN_DURATION[S(id)] = left, dur or left end
+function serpentUp(left) DEBUFFS.target = { aura(49001, left or 12) }; FireEvent("UNIT_AURA", "target") end
+function bwUp() AURAS.pet = { aura(19574, 10) }; bmCd(19574, 118, 120) end
+'''
+
 BM_ROTA = r'''
-hunBase()
+bmBase()
 check(M.activeRota == "bm" and M.HunSpec.bm ~= nil, "BM talents: bm mode: " .. tostring(M.activeRota))
-StartAutoShot(); AutoShotCast(); AURAS.player = { aura(61847) }; upd()
-local St = hunState()
-check(St.rota == "bm" and St.spec == M.HunSpec.bm, "state: rota and spec table")
-check(St.autoOn and St.autoNext ~= nil and St.pet and St.aspect == "dragonhawk" and St.aspectOK, "state: Auto Shot clock, pet, aspect")
-startCombat(); upd(5); check(M.hunState and M.hunState.inCombat and M.hunState.rota == "bm", "update runs in combat")
-endCombat(); hunBase()
+check(macro("bm_bw") == "#showtooltip " .. S(19574) .. "\n/cast " .. S(19574), "Bestial Wrath macro: " .. macro("bm_bw"))
+check(macro("bm_cotw") == "#showtooltip " .. S(53434) .. "\n/cast " .. S(53434), "Call of the Wild macro (pet ability by name): " .. macro("bm_cotw"))
+for _, k in ipairs({ "auto", "mark", "bm_bw", "kc", "kill", "serpent", "aimed", "multi", "arcane", "steady", "bm_cotw", "rf", "volley", "pot", "md", "fd" }) do
+  check(shown(k), "bm bar shows " .. k)
+end
+check(not shown("etrap") and not shown("raptor"), "no trap / raptor button in the BM bar")
+local p = MH.db.profile
+check(p.hunBmCotwMode == "bw" and p.hunBmRfMode == "bw" and p.hunBmArcane == "simc" and p.hunBmArpLimit == 800 and p.hunBmViperSkip and not p.hunBmAoe and p.hunBmPetHints, "BM defaults")
+local k, n
+-- out of combat the pet is not fighting yet: no Bestial Wrath, the sting first
+k = reco(); check(k == "serpent", "out of combat: Serpent Sting first, no Bestial Wrath: " .. tostring(k))
+startCombat()
+-- 1. Bestial Wrath with the pet at the target; Kill Command and Call of the Wild follow (blue)
+k, n = reco(); check(k == "bm_bw" and st("bm_bw") == "urgent" and st("kc") == "prep" and has(n, M.L("Zorn: Tier am Ziel")), "Bestial Wrath: pet at the target, KC prepared: " .. tostring(k) .. " " .. n)
+PET_TARGET = "Other Mob"; k, n = reco()
+check(k ~= "bm_bw" and has(n, M.L("Tier nicht am Ziel: Zorn wartet")), "pet on another mob: no Bestial Wrath, note: " .. tostring(k) .. " " .. n)
+PET_TARGET = true
+bmCd(19574, 0.3, 120); k = reco(); check(k == "bm_bw" and st("bm_bw") == "prep", "Bestial Wrath ready in 0.3 s: blue, wait for it: " .. tostring(k))
+bmCd(19574, 0, 120)
+KNOWN[19574] = false; k = reco(); check(k ~= "bm_bw", "Bestial Wrath not learned: not shown"); KNOWN[19574] = nil
+-- 2. during Bestial Wrath: Kill Command (off the GCD) is the main key, the GCD shot glows next to it
+bwUp(); k, n = reco()
+check(k == "kc" and st("kc") == "urgent" and st("serpent") == "glow" and has(n, S(34026)), "Bestial Wrath up: Kill Command, Serpent glows: " .. tostring(k) .. " " .. n)
+AURAS.pet = {}; AURAS.player = { aura(61847), aura(34471, 10) }; FireEvent("UNIT_AURA", "player"); k = reco()
+check(k == "kc", "The Beast Within on the hunter counts as Bestial Wrath up: " .. tostring(k))
+AURAS.player = { aura(61847) }; FireEvent("UNIT_AURA", "player"); bwUp()
+bmCd(34026, 59, 60); upd()
+check(M.hunBm.kcDur == 60, "Kill Command cooldown read from the client: " .. tostring(M.hunBm.kcDur))
+-- 3. Call of the Wild: autocast on -> the pet casts it, no glow; autocast off -> by hand with Bestial Wrath
+k = reco(); check(k ~= "bm_cotw", "Call of the Wild on autocast: not by hand: " .. tostring(k))
+PET_ACTIONS[4][7] = false; k, n = reco(); check(k == "bm_cotw" and st("bm_cotw") == "urgent", "Call of the Wild by hand during Bestial Wrath: " .. tostring(k) .. " " .. n)
+PET_ACTION_CD[4] = 290
+-- 4. Rapid Fire (with the trinkets) during Bestial Wrath
+k = reco(); check(k == "rf" and st("rf") == "urgent", "Rapid Fire during Bestial Wrath: " .. tostring(k))
+bmCd(3045, 290, 300)
+-- 5. shots: Serpent missing -> Serpent; up -> Multi (no Aimed talent) -> Arcane -> Steady
+k = reco(); check(k == "serpent", "sting missing: Serpent Sting: " .. tostring(k))
+serpentUp(2); k = reco(); check(k == "multi", "my sting 2 s left: no early refresh, Multi-Shot: " .. tostring(k))
+serpentUp(0.2); k = reco(); check(k == "serpent", "my sting 0.2 s left: renew: " .. tostring(k))
+DEBUFFS.target = { aura(49001, 12, 0, "raid2") }; FireEvent("UNIT_AURA", "target"); k = reco()
+check(k == "serpent", "another hunter's sting: mine is still missing: " .. tostring(k))
+serpentUp(12)
+KNOWN[49050] = nil; k = reco(); check(k == "aimed", "Aimed Shot talented: Aimed instead of Multi: " .. tostring(k))
+bmCd(49050, 9, 10); k = reco(); check(k == "arcane", "Aimed on cooldown: no Multi (shared timer), Arcane: " .. tostring(k))
+bmCd(49050, nil); for _, id in ipairs(M.HUN_RANKS.aimed) do KNOWN[id] = false end
+bmCd(49048, 9, 10); k = reco(); check(k == "arcane", "Multi on cooldown: Arcane Shot: " .. tostring(k))
+GLYPHS[2] = 56826; RATINGS[25] = 900; M.hunBm.glyphAt = -100; k = reco()
+check(k == "steady", "Glyph of Steady Shot + ArP 900: no Arcane (SimC), Steady: " .. tostring(k))
+RATINGS[25] = 500; k = reco(); check(k == "arcane", "glyph + ArP 500: Arcane: " .. tostring(k))
+p.hunBmArcane = "never"; k = reco(); check(k == "steady", "Arcane: never: " .. tostring(k)); p.hunBmArcane = "simc"
+GLYPHS = {}; M.hunBm.glyphAt = -100
+bmCd(49045, 5.5, 6); k, n = reco(); check(k == "steady" and has(n, S(49052)), "Multi and Arcane on cooldown: Steady Shot: " .. tostring(k))
+bmCd(49045, nil); bmCd(49048, nil)
+AURAS.player = { aura(34074) }; FireEvent("UNIT_AURA", "player"); k = reco()
+check(k == "steady", "Aspect of the Viper: no Multi/Arcane (EJ), Steady: " .. tostring(k))
+p.hunBmViperSkip = false; k = reco(); check(k == "multi", "Viper, option off: Multi-Shot: " .. tostring(k)); p.hunBmViperSkip = true
+AURAS.player = { aura(61847) }; FireEvent("UNIT_AURA", "player")
+USABLE[S(49052)] = false; bmCd(49048, 9, 10); bmCd(49045, 5.5, 6); k = reco(); check(k == "steady" and st("steady") == "prep", "Steady short of mana: blue: " .. tostring(k)); USABLE = {}
+MOVING = true; k, n = reco(); check(k == nil and has(n, M.L("Laufen: nur Sofortsch\195\188sse")), "moving, instants on cooldown: nothing, note: " .. tostring(k) .. " " .. n)
+bmCd(49045, nil); k = reco(); check(k == "arcane", "moving: Arcane Shot goes: " .. tostring(k)); MOVING = nil
+bmCd(49048, nil)
+TARGET_HP = 15; k = reco(); check(k == "kill" and has(M.hunNote, "20"), "target at 15 %: Kill Shot: " .. tostring(k))
+KNOWN[61006], KNOWN[61005], KNOWN[53351] = false, false, false; k = reco(); check(k == "multi", "Kill Shot not learned (< 71): Multi: " .. tostring(k))
+KNOWN[61006], KNOWN[61005], KNOWN[53351] = nil, nil, nil; TARGET_HP = 100
+-- 6. AoE: Multi-Shot first, Volley as the filler
+Slash("aoe an"); check(p.hunBmAoe, "/ch aoe an"); bmCd(49048, 9, 10); bmCd(49045, 5.5, 6); k = reco()
+check(k == "volley", "AoE, Multi/Arcane on cooldown: Volley: " .. tostring(k)); Slash("aoe aus"); check(not p.hunBmAoe, "/ch aoe aus")
+bmCd(49048, nil); bmCd(49045, nil)
+-- 7. Kill Command outside Bestial Wrath (SimC sync): only when Bestial Wrath is at least one KC cooldown away
+AURAS.pet = {}; bmCd(34026, nil); bmCd(19574, 70, 120); k = reco()
+check(k == "kc", "Bestial Wrath in 70 s, KC cooldown 60: KC now: " .. tostring(k))
+bmCd(19574, 50, 120); k = reco(); check(k ~= "kc", "Bestial Wrath in 50 s: KC waits for it: " .. tostring(k))
+M.hunBm.kcDur = 45; k = reco(); check(k == "kc", "Catlike Reflexes (KC 45 s read): KC now: " .. tostring(k)); M.hunBm.kcDur = nil
+-- 8. Rapid Fire and trinkets: wait for Bestial Wrath, Bloodlust at once, SimC modes
+bmCd(34026, 40, 60); bmCd(3045, nil); PET_ACTION_CD[4] = 200; bmCd(19574, 10, 120); k = reco()
+check(k ~= "rf", "Rapid Fire: Bestial Wrath in 10 s -> wait: " .. tostring(k))
+AURAS.player = { aura(61847), aura(2825, 30) }; FireEvent("UNIT_AURA", "player"); k, n = reco()
+check(k == "rf" and has(n, S(3045)), "Bloodlust: Rapid Fire at once: " .. tostring(k) .. " " .. n)
+AURAS.player = { aura(61847) }; FireEvent("UNIT_AURA", "player")
+bmCd(19574, 40, 120); k = reco(); check(k == "rf", "Bestial Wrath in 40 s: Rapid Fire now: " .. tostring(k))
+p.hunBmRfMode = "lust"; k = reco(); check(k ~= "rf", "Rapid Fire 'Bloodlust only' (SimC): not now: " .. tostring(k)); p.hunBmRfMode = "bw"
+bmCd(3045, 200, 300)
+endCombat(); EQUIPPED[13] = "|Hitem:50353|h[x]|h"; ITEM_USE[50353] = "Use"; FireEvent("UNIT_INVENTORY_CHANGED", "player"); upd(); startCombat()
+check(has(macro("rf"), "/use 13"), "rf button macro uses the on-use trinket (rebuilt out of combat)")
+bmCd(19574, 10, 120); k = reco(); check(k ~= "rf", "trinket: Bestial Wrath in 10 s -> wait: " .. tostring(k))
+bmCd(19574, 30, 120); k = reco(); check(k == "rf", "trinket: Bestial Wrath in 30 s -> now (rf button uses the trinket): " .. tostring(k))
+EQUIPPED[13], ITEM_USE = nil, {}; FireEvent("UNIT_INVENTORY_CHANGED", "player")
+-- 9. level 62 (no Kill Command, Kill Shot, Dragonhawk): Bestial Wrath, then the next cooldown
+bmBase(); startCombat(); KNOWN[34026] = false; k = reco(); check(k == "bm_bw" and st("kc") ~= "prep", "level 62: Bestial Wrath, no KC hint: " .. tostring(k))
+bwUp(); PET_ACTIONS[4][7] = false; k = reco(); check(k == "bm_cotw", "level 62 during Bestial Wrath: Call of the Wild: " .. tostring(k))
+-- info and debug line
+p.debugMode = true; upd(); check(has(M.KR.debugInfo.__text, "bw=") and has(M.KR.debugInfo.__text, "kc="), "debug line has the BM fields: " .. tostring(M.KR.debugInfo.__text)); p.debugMode = false
+check(has(M.KR.info.__text, (M.L("Zorn: %s"):gsub("%%s", ""))), "info line shows Bestial Wrath: " .. tostring(M.KR.info.__text))
+endCombat(); bmBase()
 check(#ERRORS == 0, "no Lua errors")
 OUT[#OUT + 1] = "HUN BM_ROTA OK"
 '''
-BM_PARTS = (("bm_rota", HUNCOMMON + BM_ROTA),)
+
+BM_PET = r'''
+bmBase()
+local p = MH.db.profile
+local Bx = B("hun_bm_autocast")
+check(Bx ~= nil and buffShown("hun_bm_autocast"), "BM buff entry: pet autocast")
+-- wolf bar: Bite off (wanted on), Call of the Wild on (wanted off: by hand), Growl on (solo: fine)
+upd(); check(isYellow(Bx), "autocast differs: yellow")
+local St = M.hunState
+check(St.bm.bar.on[1] == S(52474) and St.bm.bar.off[1] == S(53434) and #St.bm.bar.on == 1 and #St.bm.bar.off == 1, "autocast: Bite on, Call of the Wild off")
+Bx.__scripts.OnEnter(Bx)
+PET_ACTIONS[3][7] = true; PET_ACTIONS[4][7] = false; upd(); check(isGreen(Bx), "autocast as wanted: green")
+PARTY = 2; upd(); check(isYellow(Bx) and M.hunState.bm.bar.off[1] == S(2649), "in a group: Growl autocast off wanted")
+PARTY = 0
+p.hunBmCotwMode = "auto"; upd(); check(M.hunState.bm.bar.on[1] == S(53434), "Call of the Wild mode autocast (SimC): autocast on wanted")
+p.hunBmCotwMode = "off"; upd(); check(isGreen(Bx), "Call of the Wild mode off: not checked"); p.hunBmCotwMode = "bw"
+PET = false; FireEvent("UNIT_PET", "player"); upd(); check(isGrey(Bx), "no pet: grey"); PET = true; FireEvent("UNIT_PET", "player")
+-- options (names/descs/values are checked by the login scenario too)
+local o = opts()
+local g = o.args.hunter_bm
+check(g ~= nil and g.hidden() == false, "BM option group shown")
+for _, key in ipairs({ "hunBmCotwMode", "hunBmRfMode", "hunBmArcane", "hunBmArpLimit", "hunBmViperSkip", "hunBmAoe", "hunBmPetHints" }) do
+  check(g.args[key] ~= nil, "BM option: " .. key)
+end
+check(type(g.args.hunBmCotwMode.desc()) == "string" and g.args.hunBmCotwMode.values().bw ~= nil, "Call of the Wild option texts")
+-- slash
+local before = #OUT
+Slash("tier"); check(#OUT >= before + 4, "/ch tier: BM status")
+before = #OUT; Slash("bm"); check(#OUT >= before + 4, "/ch bm: BM status")
+before = #OUT; Slash("help"); local helpOk = false
+for i = before + 1, #OUT do if OUT[i]:find(M.L("/ch aoe an|aus - Tierherrschaft: AoE (Mehrfachschuss, Salve)"), 1, true) then helpOk = true end end
+check(helpOk, "help lists the BM commands")
+Slash("aoe"); check(not p.hunBmAoe, "/ch aoe without argument changes nothing")
+-- status lines in the options
+check(has(table.concat(M.HunStatusLines(), "\n"), S(53434)), "status lines name Call of the Wild")
+-- pet hints off: no 'pet not at the target' note
+startCombat(); PET_TARGET = "Other Mob"; p.hunBmPetHints = false; local _, n = reco()
+check(not has(n, M.L("Tier nicht am Ziel: Zorn wartet")), "pet hints off: no note: " .. n)
+p.hunBmPetHints = true; endCombat(); bmBase()
+check(#ERRORS == 0, "no Lua errors")
+OUT[#OUT + 1] = "HUN BM_PET OK"
+'''
+# BMSPELLS before HUNCOMMON: M.SN caches unknown IDs as missing at the first lookup
+BM_PARTS = (("bm_rota", BMSPELLS + HUNCOMMON + BMCOMMON + BM_ROTA), ("bm_pet", BMSPELLS + HUNCOMMON + BMCOMMON + BM_PET))
 # ===== END BM block =====
 
 # ===== BEGIN MM block: Marksmanship (Treffsicherheit) - owned by the MM spec, replace only this block =====
