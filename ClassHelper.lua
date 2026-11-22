@@ -62,6 +62,7 @@ local defaults = {
         putricideInvisLead = 1.0, -- % above 80/35 at which Invisibility is asked for (0.5-5)
         debugMode = false,
         reportOnFightEnd = true,
+        combatLogMode = "off",   -- WoWCombatLog.txt: "off" (nicht anfassen), "instance" (Dungeon/Raid) or "always"
         analyzerIconX = -10,
         analyzerIconY = -144,
     },
@@ -237,6 +238,17 @@ local L_EN = {
     ["ClassHelper Debug: /ch debug on für Live-Anzeige, /ch report für Fight-Report"] = "ClassHelper Debug: /ch debug on for the live display, /ch report for the fight report",
     ["ClassHelper: Fight-Report nach Kampf AUS"] = "ClassHelper: fight report after combat OFF",
     ["ClassHelper: Fight-Report nach Kampf AN"] = "ClassHelper: fight report after combat ON",
+    ["ClassHelper: Kampflog AN (%s)"] = "ClassHelper: combat log ON (%s)",
+    ["ClassHelper: Kampflog AUS"] = "ClassHelper: combat log OFF",
+    ["ClassHelper: Kampflog-Modus %s, Kampflog gerade %s"] = "ClassHelper: combat log mode %s, combat log currently %s",
+    ["an"] = "on",
+    ["aus"] = "off",
+    ["/ch combatlog off|instance|always - Kampflog (WoWCombatLog.txt) automatisch"] = "/ch combatlog off|instance|always - combat log (WoWCombatLog.txt) automatically",
+    ["Kampflog (WoWCombatLog.txt)"] = "Combat log (WoWCombatLog.txt)",
+    ["Schaltet das Kampflog fest an oder aus statt wie /combatlog umzuschalten. Ein von Hand eingeschaltetes Log bleibt an."] = "Sets the combat log on or off instead of toggling it like /combatlog. A log you switched on by hand stays on.",
+    ["Nicht anfassen"] = "Leave alone",
+    ["Nur in Dungeons und Raids"] = "Only in dungeons and raids",
+    ["Immer"] = "Always",
     ["ClassHelper: /use 10 aktiv"] = "ClassHelper: /use 10 enabled",
     ["ClassHelper: /use 10 aus"] = "ClassHelper: /use 10 disabled",
     ["ClassHelper: Bitte freundliches Ziel anwählen und /ch fm set nutzen"] = "ClassHelper: Target a friendly player and use /ch fm set",
@@ -4577,6 +4589,34 @@ M.MAGE_COMMANDS = { comb = true, skips = true, utility = true, icelead = true, i
     molten = true, trank = true, potion = true, rota = true, rotation = true, burn = true, raub = true, steal = true,
     zauberraub = true, spellsteal = true }
 
+-- Combat log (WoWCombatLog.txt): the state is set with LoggingCombat(true/false) instead of toggling it like
+-- /combatlog, so typing it twice cannot switch it off by accident. cfg.combatLogMode "off" never touches it,
+-- "instance" logs in dungeons and raids, "always" everywhere. Only a log ClassHelper switched on is switched
+-- off again; a log switched on by hand stays on. WoW appends to the file, nothing is overwritten.
+local combatLogOwned = false
+function M.CombatLogWanted(mode, instType)
+    if mode == "always" then return true end
+    if mode == "instance" then return instType == "party" or instType == "raid" end
+    return nil -- "off": do not touch
+end
+function M.UpdateCombatLog()
+    if not LoggingCombat or not cfg then return end
+    local where, instType = GetInstanceInfo()
+    local want = M.CombatLogWanted(cfg.combatLogMode, instType)
+    local on = LoggingCombat() and true or false
+    if want == true and not on then
+        LoggingCombat(true)
+        combatLogOwned = true
+        print(string.format(L("ClassHelper: Kampflog AN (%s)"), where or "?"))
+    elseif want ~= true and on and combatLogOwned then
+        LoggingCombat(false)
+        combatLogOwned = false
+        print(L("ClassHelper: Kampflog AUS"))
+    end
+end
+function KR:PLAYER_ENTERING_WORLD() M.UpdateCombatLog() end
+function KR:ZONE_CHANGED_NEW_AREA() M.UpdateCombatLog() end
+
 -- /ch and /magehelper, registered through AceConsole in MH:OnInitialize.
 local function HandleSlash(msg)
     msg = msg or ""
@@ -4677,6 +4717,12 @@ local function HandleSlash(msg)
         else print("ClassHelper Analyse: show|start|stop|a|b|compare|boss|death") end
     elseif cmd == "report" then
         PrintFightReport(true)
+    elseif cmd == "combatlog" or cmd == "kampflog" then
+        local a = string.lower(arg or "")
+        local map = { off = "off", aus = "off", instance = "instance", instanz = "instance", always = "always", immer = "always" }
+        if map[a] then cfg.combatLogMode = map[a]; M.UpdateCombatLog() end
+        print(string.format(L("ClassHelper: Kampflog-Modus %s, Kampflog gerade %s"), cfg.combatLogMode,
+            (LoggingCombat and LoggingCombat()) and L("an") or L("aus")))
     elseif cmd == "autoreport" then
         if arg == "off" or arg == "aus" then cfg.reportOnFightEnd = false; print(L("ClassHelper: Fight-Report nach Kampf AUS"))
         else cfg.reportOnFightEnd = true; print(L("ClassHelper: Fight-Report nach Kampf AN")) end
@@ -4778,6 +4824,7 @@ local function HandleSlash(msg)
         print(L("/ch analyse start|stop|a|b|compare|boss|death - Analyzer-Funktionen"))
         print(L("/ch report - letzten/aktuellen Fight-Report ausgeben"))
         print(L("/ch autoreport on|off - Report nach Kampf an/aus"))
+        print(L("/ch combatlog off|instance|always - Kampflog (WoWCombatLog.txt) automatisch"))
         print(L("/ch lang auto|de|en - Sprache (auto = Client-Sprache)"))
         print(L("/ch theme standard|rosa|blau|rot - Farbschema der Leisten und Fenster"))
         print(L("/ch flask auto|frost|rage|stone|mojo|resi|any - welche Flask die Buff-Leiste erwartet"))
@@ -4807,6 +4854,7 @@ local function HandleSlash(msg)
         print(L("/ch analyse start|stop|a|b|compare|boss|death - Analyzer-Funktionen"))
         print(L("/ch report - letzten/aktuellen Fight-Report ausgeben"))
         print(L("/ch autoreport on|off - Report nach Kampf an/aus"))
+        print(L("/ch combatlog off|instance|always - Kampflog (WoWCombatLog.txt) automatisch"))
         print(L("/ch t9 - T9-Teile und Status für Glühende Rüstung anzeigen"))
         print(L("/ch lang auto|de|en - Sprache (auto = Client-Sprache)"))
         print(L("/ch theme standard|rosa|blau|rot - Farbschema der Leisten und Fenster"))
@@ -4891,6 +4939,10 @@ local function SetupOptions(db)
                 language = { type = "select", name = L("Sprache"), desc = L("Buttons und Fenster wechseln nach /reload."), order = 5,
                     values = { auto = L("Automatisch (Client-Sprache)"), de = "Deutsch", en = "English" },
                     set = function(_, v) cfg.language = v; ApplyLanguageSetting() end },
+                combatLogMode = { type = "select", name = L("Kampflog (WoWCombatLog.txt)"), order = 9, width = "double",
+                    desc = L("Schaltet das Kampflog fest an oder aus statt wie /combatlog umzuschalten. Ein von Hand eingeschaltetes Log bleibt an."),
+                    values = { off = L("Nicht anfassen"), instance = L("Nur in Dungeons und Raids"), always = L("Immer") },
+                    set = function(_, v) cfg.combatLogMode = v; M.UpdateCombatLog() end },
                 theme = { type = "select", name = L("Farbschema"), order = 6,
                     desc = L("Signalfarben (grün, rot, orange, blau) bleiben in jedem Schema gleich."),
                     values = function()
@@ -5061,7 +5113,7 @@ end
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "COMBAT_LOG_EVENT_UNFILTERED", "PLAYER_DEAD", "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED", "INSPECT_TALENT_READY",
     "PLAYER_TALENT_UPDATE", "UNIT_INVENTORY_CHANGED", "ACTIVE_TALENT_GROUP_CHANGED", "CHARACTER_POINTS_CHANGED",
     "UNIT_AURA", "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED",
-    "CHAT_MSG_MONSTER_YELL" }
+    "CHAT_MSG_MONSTER_YELL", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }
 
 function MH:OnEnable()
     CreateUI()
@@ -5082,6 +5134,7 @@ function MH:OnEnable()
         M.t10Count = nil -- T10 links may have been unreadable when first counted
         M.ApplyRotaMode() -- talents may not have been readable at login
         if chr.moltenRestorePending then RestoreAfterMolten() end -- cast in combat before a reload
+        M.UpdateCombatLog() -- instance info is reliable a few seconds after login/reload
     end, 5)
     KR:SetScript("OnUpdate", PulseRecommendationButtons) -- glow pulse every frame
     self:ScheduleRepeatingTimer(UpdateDisplay, 0.1)        -- recommendation + buff bar 10x per second

@@ -4859,7 +4859,33 @@ version, files = toc_files()
 failed = False
 PREFIXES = ("T10LOGIN", "ROWS", "LABEL", "STATUS", "PICKER", "MIGRATION", "COMBATLOG", "OPTIONS", "T9", "THEMES", "FLASK", "ARCANE", "STEAL", "SPELLSTEAL", "FROST", "POTION", "TEARGAS",
             "PALADIN_LOGIN", "PALLYPOWER", "PROT OK", "TAUNT OK", "DEFENSIVE OK", "RETLOGIN", "RET_ROTA", "DRUID_LOGIN", "BEAR_ROTA OK", "BEAR_DEF OK", "BEAR_TAUNT OK", "CAT_ROTA OK", "OWL_LOGIN OK", "OWL_ROTA OK", "OWL_STATS OK", "OWL_ROUND2 OK", "PRIEST_LOGIN", "PRI_ROTA OK", "PRI_DEF OK", "OTHERCLASS", "DK_LOGIN", "DK_UNHOLY", "RUNES OK", "DK_TANKCORE", "BLOOD_OPENER OK", "BLOOD_ROTA OK", "BLOOD_DEF OK", "UNHOLY_ROTA", "GARGOYLE", "UNHOLY_AOE", "HUN", "|cffff7d0aClassHelper v")
-MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS))
+AUTOLOG = r'''
+-- combat log mode: off never touches it, instance logs inside, a manual log stays on
+COMBATLOGGING = false
+Slash("combatlog off"); FireEvent("ZONE_CHANGED_NEW_AREA")
+check(COMBATLOGGING == false, "combatlog off: not switched on")
+Slash("combatlog instance")
+check(COMBATLOGGING == false, "combatlog instance: outside stays off")
+INSTANCE = { type = "raid", difficulty = 1 }
+FireEvent("ZONE_CHANGED_NEW_AREA")
+check(COMBATLOGGING == true, "combatlog instance: on in the raid")
+FireEvent("PLAYER_ENTERING_WORLD")
+check(COMBATLOGGING == true, "combatlog instance: second event does not toggle it off")
+INSTANCE = nil
+FireEvent("ZONE_CHANGED_NEW_AREA")
+check(COMBATLOGGING == false, "combatlog instance: off again after leaving")
+COMBATLOGGING = true -- switched on by hand
+FireEvent("ZONE_CHANGED_NEW_AREA")
+check(COMBATLOGGING == true, "combatlog instance: manual log outside stays on")
+COMBATLOGGING = false
+Slash("combatlog always"); FireEvent("ZONE_CHANGED_NEW_AREA")
+check(COMBATLOGGING == true, "combatlog always: on outside")
+Slash("combatlog off")
+check(COMBATLOGGING == false, "combatlog off: own log switched off")
+check(MH.db.profile.combatLogMode == "off", "combatlog mode saved in the profile")
+'''
+
+MAGE_PARTS = (("t10login", T10LOGIN), ("migration", MIGRATION), ("main", SCRIPT), ("combatlog", COMBATLOG), ("options", OPTIONS), ("picker", PICKER), ("t9", T9), ("themes", THEMES), ("flask", FLASK), ("arcane", ARCANE), ("spellsteal", SPELLSTEAL), ("frost", FROST), ("potion", POTION), ("teargas", TEARGAS), ("autolog", AUTOLOG))
 
 
 def run(loc, label, parts, player_class=None, talents=None, common=""):

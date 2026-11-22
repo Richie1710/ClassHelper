@@ -548,6 +548,8 @@ function GetInstanceInfo()
   if not i then return "World", "none", 1, "", 5, 0, false end
   return "Icecrown Citadel", i.type or "raid", i.difficulty, "", i.difficulty == 2 and 25 or 10, i.dynamic or 0, i.isDynamic ~= false
 end
+COMBATLOGGING = false
+function LoggingCombat(v) if v ~= nil then COMBATLOGGING = v and true or false end return COMBATLOGGING end
 function GetInstanceDifficulty() return INSTANCE and INSTANCE.difficulty or 1 end
 function GetUnitSpeed() return MOVING and 7 or 0 end
 function InCombatLockdown() return INCOMBAT and true or false end
