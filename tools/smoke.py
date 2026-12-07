@@ -4644,6 +4644,11 @@ check(M.activeRota == "mm" and M.HunSpec.mm ~= nil, "MM talents: mm mode: " .. t
 for _, key in ipairs(M.ROTA_SETS.mm) do check(shown(key), "mm button shown: " .. key) end
 check(macro("mm_chim") == "#showtooltip " .. S(53209) .. "\n/cast [@target,harm,nodead] " .. S(53209), "Chimera macro: " .. macro("mm_chim"))
 check(macro("mm_sil"):find(S(34490), 1, true) and macro("mm_ready"):find("/cast " .. S(23989), 1, true), "Silencing / Readiness macros")
+-- Kick button: Silencing Shot on the target, Shift = focus (like the priest's Silence); Readiness in the MM bar
+check(macro("mm_sil") == "#showtooltip " .. S(34490) .. "\n/cast [mod:shift,@focus,harm,nodead][@target,harm,nodead] " .. S(34490), "Kick: target, Shift = focus: " .. macro("mm_sil"))
+check(FRAMES.ClassHelperButton_mm_sil.text.__text == "Kick", "Kick label: " .. tostring(FRAMES.ClassHelperButton_mm_sil.text.__text))
+local inSet = {}; for _, key in ipairs(M.ROTA_SETS.mm) do inSet[key] = true end
+check(inSet.mm_ready and shown("mm_ready") and inSet.mm_sil and shown("mm_sil"), "Readiness and Kick in the MM bar, shown")
 local SERP, CHIM, AIMED, ARC, KILL, SIL, READY, RF, MULTI, VOLLEY, KC =
   S(49001), S(53209), S(49050), S(49045), S(61006), S(34490), S(23989), S(3045), S(49048), S(58434), S(34026)
 local function cd(name, left, dur) COOLDOWNS[name], COOLDOWN_DURATION[name] = left, dur end
@@ -4685,6 +4690,18 @@ cd(SIL, nil); CASTING.target = { "Frostbolt", 0, 3000000 }; k, n = reco()
 check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, SIL), "target casts: Silencing Shot urgent: " .. tostring(k))
 CASTING.target = { "Frostbolt", 0, 3000000, true }; k = reco(); check(k ~= "mm_sil", "not interruptible: no interrupt: " .. tostring(k))
 CASTING.target = nil
+CHANNELS.target = { "Kanal", 0, 3000000 }; k = reco(); check(k == "mm_sil" and st("mm_sil") == "urgent", "target channels: Kick urgent: " .. tostring(k)); CHANNELS = {}
+-- the focus casts (target does not): Kick urgent, the note names the focus and Shift
+FOCUS = { name = "Caster", hostile = true, guid = "GUID-focus" }; CASTING.focus = { "Furcht", 0, 3000000 }
+k, n = reco(); check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, "Caster") and has(n, "Furcht") and has(n, M.L("Shift")), "focus casts: Kick urgent, Shift note: " .. tostring(k) .. " / " .. n)
+RANGE.focus = 0; k = reco(); check(k ~= "mm_sil", "focus out of range: no Kick: " .. tostring(k)); RANGE = {}
+CASTING.focus = { "Furcht", 0, 3000000, true }; k = reco(); check(k ~= "mm_sil", "focus spell not interruptible: no Kick: " .. tostring(k))
+CASTING.focus = { "Furcht", 0, 3000000 }; FOCUS.hostile = false; k = reco(); check(k ~= "mm_sil", "friendly focus: no Kick: " .. tostring(k))
+FOCUS.hostile = true; FOCUS.dead = true; k = reco(); check(k ~= "mm_sil", "dead focus: no Kick: " .. tostring(k))
+FOCUS.dead = nil; CASTING.target = { "Frostbolt", 0, 3000000 }; k, n = reco(); check(k == "mm_sil" and has(n, "Frostbolt") and not has(n, M.L("Shift")), "target and focus cast: the target first: " .. n)
+MH.db.profile.hunMmSilencing = "off"; k = reco(); check(k ~= "mm_sil", "option off: no Kick: " .. tostring(k)); MH.db.profile.hunMmSilencing = "damage"
+MH.db.profile.hunMmSilencing = "interrupt"; k = reco(); check(k == "mm_sil", "option interrupt only: Kick: " .. tostring(k)); MH.db.profile.hunMmSilencing = "damage"
+FOCUS = nil; CASTING = {}
 -- off the GCD: side glows (Silencing as damage, Kill Command, Rapid Fire)
 k = reco(); check(k == "steady" and st("mm_sil") == "glow", "Silencing Shot ready: side glow")
 cd(KC, nil); cd(RF, nil); k = reco(); check(st("kc") == "glow" and st("rf") == "glow", "Kill Command and Rapid Fire ready: side glow")
@@ -4692,11 +4709,33 @@ MH.db.profile.hunMmSilencing = "interrupt"; k = reco(); check(st("mm_sil") ~= "g
 -- Readiness while Rapid Fire runs, after Chimera and Aimed are spent
 allCd(); cd(READY, nil); cd(RF, 170, 180); AURAS.player = { aura(61847), aura(19506), aura(3045, 10) }; FireEvent("UNIT_AURA", "player")
 cd(CHIM, 8, 10); cd(AIMED, 8, 10); k, n = reco(); check(k == "mm_ready" and has(n, READY), "Rapid Fire up, Chimera/Aimed spent: Readiness: " .. tostring(k))
+DEBUFFS.target = { aura(53338, 200), aura(49001, 60) }; FireEvent("UNIT_AURA", "target") -- sting stays up through the checks below
+-- (a) Arcane Shot ready too (allowed by the option): Readiness first, it outranks Arcane and Steady
+MH.db.profile.hunMmArcane = "always"; cd(ARC, nil); k, n = reco()
+check(k == "mm_ready" and has(n, READY), "Rapid Fire up, Chimera/Aimed spent, Arcane ready: Readiness before Arcane: " .. tostring(k))
+-- ... but not before a ready Chimera or Kill Shot
+cd(CHIM, nil); k = reco(); check(k == "mm_chim", "Chimera ready: Chimera before Readiness: " .. tostring(k)); cd(CHIM, 8, 10)
+TARGET_HP = 15; cd(KILL, nil); k = reco(); check(k == "kill", "Kill Shot ready: Kill Shot before Readiness: " .. tostring(k)); TARGET_HP = 100; cd(KILL, 10, 15)
+cd(ARC, 4, 6); MH.db.profile.hunMmArcane = "auto"
 cd(CHIM, 2, 10); k = reco(); check(k == "steady", "Chimera back soon: no Readiness yet: " .. tostring(k))
 AURAS.player = { aura(61847), aura(19506), aura(3045, 2) }; FireEvent("UNIT_AURA", "player")
 k = reco(); check(k == "mm_ready", "Rapid Fire ends in 2 s: Readiness: " .. tostring(k))
+-- (b) Readiness not learned: never
+KNOWN[23989] = false; k = reco(); check(k ~= "mm_ready", "Readiness not learned: never: " .. tostring(k))
+cd(CHIM, 8, 10); k = reco(); check(k ~= "mm_ready", "Readiness not learned, Chimera/Aimed spent: never: " .. tostring(k)); KNOWN = {}
+-- (c) Rapid Fire not up: no Readiness
 AURAS.player = { aura(61847), aura(19506) }; FireEvent("UNIT_AURA", "player")
 k = reco(); check(k == "steady", "Rapid Fire not up: no Readiness")
+MH.db.profile.hunMmArcane = "always"; cd(ARC, nil); k = reco(); check(k == "arcane", "Rapid Fire not up, Arcane ready: Arcane, no Readiness: " .. tostring(k)); cd(ARC, 4, 6); MH.db.profile.hunMmArcane = "auto"
+-- Rapid Fire up but not from my cooldown (RF ready, e.g. already reset): no Readiness
+AURAS.player = { aura(61847), aura(19506), aura(3045, 10) }; FireEvent("UNIT_AURA", "player"); cd(RF, nil)
+k = reco(); check(k ~= "mm_ready", "Rapid Fire up, its cooldown already reset: no Readiness: " .. tostring(k))
+-- (d) after Readiness (Rapid Fire's cooldown reset, Readiness on cooldown): Rapid Fire again as the side glow
+cd(READY, 179, 180); k = reco()
+check(k ~= "mm_ready" and st("rf") == "prep", "after Readiness, first Rapid Fire still up: RF blue (next): " .. tostring(st("rf")))
+AURAS.player = { aura(61847), aura(19506) }; FireEvent("UNIT_AURA", "player"); k = reco()
+check(st("rf") == "glow", "after Readiness, first Rapid Fire over: second Rapid Fire glows: " .. tostring(st("rf")))
+cd(RF, 170, 180); cd(READY, nil)
 -- AoE: hostile units from the combat log
 allCd(); cd(MULTI, nil); cd(AIMED, nil)
 for i = 1, 2 do CombatLog("RANGE_DAMAGE", "GUID-player", "Kahuchan", "GUID-mob" .. i, "Mob", 75, S(75), 1, 500, 0, 1) end

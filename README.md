@@ -114,7 +114,12 @@ Not built yet.
 
 ### Marksmanship (MM)
 
-Not built yet.
+Priority after the SimulationCraft WotLK Marksmanship list (Kick, Hunter's Mark, Serpent Sting, Kill Shot, Chimera Shot, Aimed Shot / Multi-Shot, Readiness, Arcane Shot, Steady Shot; AoE with Multi-Shot and Volley). Off the GCD next to it: Rapid Fire (with on-use trinkets), Kill Command, Silencing Shot as damage, Potion of Speed under Heroism.
+
+- **Readiness** (SimC `readiness,wait_for_rapid_fire=1`): recommended only while your Rapid Fire buff is up and Rapid Fire's cooldown is running (you used it, it was not reset yet), once Chimera Shot and Aimed Shot are spent (more than 5 s cooldown left) or at the latest when Rapid Fire ends within 3 s. It ranks right after the big shots: a ready Kill Shot, Chimera or Aimed Shot still goes first, Arcane Shot and Steady Shot come after it. Readiness resets Rapid Fire; the second Rapid Fire shows blue ("next") while the first buff still runs and glows as soon as it ends (SimC never casts Rapid Fire over its own buff). Up to 4.4 Readiness stood behind Arcane Shot and needed both big shots on a long cooldown at the same moment, so it practically never showed.
+- **Kick** (Silencing Shot, MM talent): the button casts on the target, Shift-click on the focus (`[mod:shift,@focus,harm,nodead][@target,harm,nodead]`, like the priest's Silence). It glows red when the target casts or channels something interruptible, otherwise when a hostile focus in range does (the note names the focus and says Shift-click). Setting *Silencing Shot*: damage (also glows on cooldown next to the rotation, SimC), interrupt only, or off.
+- Settings: AoE mode (`/ch aoe auto|on|off`), Multi-Shot / Volley thresholds, Arcane Shot (automatic by the SimC condition, always, only while moving, never), Trueshot Aura in the buff bar. `/ch mm` (German `/ch treff`) shows the status.
+- Beast Mastery and Survival have no interrupt of their own in 3.3.5 (Silencing Shot is a Marksmanship talent), so their bars have no Kick button.
 
 ### Survival (SV)
 

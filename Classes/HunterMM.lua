@@ -6,7 +6,9 @@
 --
 -- Priority (SimulationCraft WotLK, sc_hunter.cpp commit 21094a5 of 2010-04-17, TREE_MARKSMANSHIP; where SimC is
 -- silent: wowsims "MM (Advanced)" and the guides of the time):
---   0. Silencing Shot on a target casting something interruptible (urgent; off the GCD)
+--   0. Kick (Silencing Shot, off the GCD, urgent): the target casts or channels something interruptible, else
+--      the focus does (hostile, alive, Silencing Shot in range of it; the note says "Shift-click" because the
+--      button's macro hits the focus only with Shift). Option hunMmSilencing: damage | interrupt | off.
 --   1. AoE (option, or automatically with hunMmVolleyCount hostile units hit within 4 s), standing: Kill Shot below
 --      20 %, Multi-Shot, Volley
 --   2. Hunter's Mark when no mark is on the target (shared rule M.HunMarkWanted)
@@ -15,13 +17,21 @@
 --   5. Chimera Shot (ready within the look-ahead, which covers SimC's "wait < 0.25 s for Chimera")
 --   6. Multi-Shot instead of Aimed Shot with hunMmMultiCount hostile units (they share the cooldown)
 --   7. Aimed Shot (without the talent: Multi-Shot)
---   8. Arcane Shot: SimC condition (Improved Arcane Shot, or no Glyph of Steady Shot, or armor penetration rating
+--   8. Readiness (SimC "readiness,wait_for_rapid_fire=1": only while the Rapid Fire buff is up) when Rapid Fire
+--      was used (buff up AND its cooldown running, i.e. not already reset) and Chimera and Aimed are spent
+--      (> 5 s cooldown left, or not learned), or at the latest when Rapid Fire ends within 3 s. It sits right
+--      after the big shots, ahead of Arcane and Steady Shot: the reset is worth most right after Chimera and
+--      Aimed were fired, and a ready Kill Shot / Chimera / Aimed still goes first. Up to 4.4 it stood behind
+--      Arcane Shot and needed both big shots > 5 s at the same time, a window of about one GCD that Arcane
+--      Shot (6 s cooldown, cast right after Aimed) took nearly every time, so Readiness practically never showed.
+--   9. Arcane Shot: SimC condition (Improved Arcane Shot, or no Glyph of Steady Shot, or armor penetration rating
 --      below 600), or while moving, or before Steady Shot is learned
---   9. Readiness while Rapid Fire runs, after Chimera and Aimed are spent (> 5 s), at the latest 3 s before Rapid
---      Fire ends: Rapid Fire, Kill Command, Chimera and Aimed run a second time
 --  10. Steady Shot (not while moving)
 -- Off the GCD, shown next to it (side glow): Rapid Fire (with the on-use trinkets of its button) when the target
--- lives long enough, Kill Command while the pet fights, Silencing Shot as damage, Potion of Speed under Heroism.
+-- lives long enough and its buff is not up; ready again while the buff is still up (Readiness reset it) it is
+-- painted blue = "next": SimC never casts Rapid Fire over its own buff (sequence Rapid Fire, Readiness, Rapid
+-- Fire for uptime), so the second one glows when the first buff ends. Kill Command while the pet fights,
+-- Silencing Shot as damage, Potion of Speed under Heroism.
 local M = select(2, ...).M
 if not M or not M.HunSpec then return end
 local L, E, LF = M.L, M.L_EN, M.LF
@@ -75,7 +85,10 @@ E["automatisch"] = "automatic"
 E["Schaden (auf Abklingzeit)"] = "damage (on cooldown)"
 E["nur Unterbrechen"] = "interrupt only"
 E["Aura in der Buffleiste"] = "Aura in the buff bar"
-E["Unterbrechen: %s"] = "Interrupt: %s"
+E["Ziel wirkt %s: %s"] = "Target casts %s: %s"
+E["Fokus %s wirkt %s: %s (Shift-Klick)"] = "Focus %s casts %s: %s (Shift-click)"
+E["Kick-Knopf: wirkt das Ziel oder der Fokus (Shift-Klick) etwas Unterbrechbares, leuchtet er rot. Schaden: zusätzlich auf Abklingzeit als Nebenleuchten."] =
+    "Kick button: glows red when the target or the focus (Shift-click) casts something interruptible. Damage: also glows on cooldown next to the rotation."
 E["AoE: %s"] = "AoE: %s"
 E["Biss fehlt: %s"] = "Sting missing: %s"
 E["Ziel unter 20%%: %s"] = "Target below 20%%: %s"
@@ -162,6 +175,18 @@ local function AoeOn(S)
     return S.enemies >= 2
 end
 
+-- Name of the interruptible spell the unit casts or channels (hostile, alive), nil otherwise. 3.3.5:
+-- UnitCastingInfo returns notInterruptible as its 9th value, UnitChannelInfo as its 8th; only a boolean or
+-- a non-zero number counts as "not interruptible" (as in the priest module).
+function M.HunMmInterruptible(u)
+    if not UnitExists(u) or UnitIsDead(u) or not UnitCanAttack("player", u) then return nil end
+    local name, _, _, _, _, _, _, _, ni = UnitCastingInfo(u)
+    if not name then name, _, _, _, _, _, _, ni = UnitChannelInfo(u) end
+    if not name then return nil end
+    if (type(ni) == "boolean" and ni) or (type(ni) == "number" and ni ~= 0) then return nil end
+    return name
+end
+
 local function State(S, now)
     S.enemies = M.HunMmEnemies(now)
     if M.cfg.hunMmAoeMode == "on" then S.enemies = math.max(S.enemies, tonumber(M.cfg.hunMmVolleyCount) or 4) end
@@ -176,13 +201,9 @@ local function State(S, now)
     S.arcaneSimc, S.arp = M.HunMmArcaneSimc(now)
     S.boss = S.targetOK and (UnitClassification("target") == "worldboss" or UnitLevel("target") == -1) or false
     S.tsaUp = M.HasAura({ MID.tsa }) and true or false
-    local tc, notInt = false, nil
-    if S.targetOK then
-        local name, _, _, _, _, _, _, _, ni = UnitCastingInfo("target")
-        if not name then name, _, _, _, _, _, _, ni = UnitChannelInfo("target") end
-        tc, notInt = name ~= nil, ni
-    end
-    S.targetCasting = tc and not notInt or false
+    S.targetCast = S.targetOK and M.HunMmInterruptible("target") or nil
+    S.targetCasting = S.targetCast ~= nil
+    S.focusCast = not (UnitExists("target") and UnitIsUnit("focus", "target")) and M.HunMmInterruptible("focus") or nil
 end
 
 -- -----------------------------------------------------------------------------------------------
@@ -200,9 +221,10 @@ local function ArcaneAllowed(S)
     return S.arcaneSimc
 end
 
+-- See priority 8 in the header: Rapid Fire used (buff up, cooldown running), big shots spent or RF ending.
 local function ReadinessWanted(S)
     if not S.rfUp or not M.HunKnows(MID.ready) or not Ready(S, MID.ready) then return false end
-    if S.rfCd <= 0 then return false end
+    if S.rfCd <= M.HUN_LOOKAHEAD then return false end
     local spent = (not M.HunKnows(MID.chim) or S.chimCd > M.HUN_MM_READY_SPENT) and (not M.HunKnows("aimed") or S.aimedCd > M.HUN_MM_READY_SPENT)
     return spent or S.rfRemain < M.HUN_MM_READY_RF_END
 end
@@ -227,10 +249,10 @@ local function Main(S)
     end
     if Ready(S, "aimed") then return "aimed", false, Note("Bereit: %s", "aimed") end
     if not M.HunKnows("aimed") and multiOk then return "multi", false, Note("Bereit: %s", "multi") end
+    if ReadinessWanted(S) then return "mm_ready", false, Note("Schnellfeuer läuft: %s", MID.ready) end
     if ArcaneAllowed(S) and Ready(S, "arcane") then
         return "arcane", false, Note(S.moving and "Bewegung: %s" or "Bereit: %s", "arcane")
     end
-    if ReadinessWanted(S) then return "mm_ready", false, Note("Schnellfeuer läuft: %s", MID.ready) end
     if S.moving then return nil, false, L("Bewegung - nichts bereit") end
     if M.HunKnows("steady") and M.HunAvail(S, "steady", "target", true) then return "steady", false, Note("Füller: %s", "steady") end
 end
@@ -240,19 +262,31 @@ local function Side(S)
     local side = {}
     if not S.inCombat then return side end
     local worthy = LivesLong(S, M.HUN_MM_CD_TTD)
-    if worthy and not S.rfUp and Ready(S, "rf") then side[#side + 1] = { "rf", "glow" } end
+    if worthy and Ready(S, "rf") then side[#side + 1] = { "rf", S.rfUp and "prep" or "glow" } end
     if S.pet and (S.petOnTarget or S.inCombat) and Ready(S, "kc") then side[#side + 1] = { "kc", "glow" } end
     if M.cfg.hunMmSilencing == "damage" and Ready(S, MID.sil) then side[#side + 1] = { "mm_sil", "glow" } end
     if S.boss and S.lust and M.HunPotionReady(S.now) then side[#side + 1] = { "pot", "glow" } end
     return side
 end
 
-local function Reco(S, now)
-    if not S.targetOK or S.tooClose or not S.inRange then return nil end
-    local side = Side(S)
-    if S.targetCasting and M.cfg.hunMmSilencing ~= "off" and Ready(S, MID.sil) then
-        return "mm_sil", true, Note("Unterbrechen: %s", MID.sil), nil, side
+-- Kick: the target first (plain click), else the focus (Shift-click; Silencing Shot in range of the focus).
+local function Kick(S)
+    if M.cfg.hunMmSilencing == "off" then return nil end
+    local name = SN(MID.sil) or "?"
+    if S.targetCast and Ready(S, MID.sil) then
+        return string.format(L("Ziel wirkt %s: %s"), S.targetCast, name)
     end
+    if S.focusCast and M.HunReady(S, MID.sil, "focus") then
+        return string.format(L("Fokus %s wirkt %s: %s (Shift-Klick)"), UnitName("focus") or "?", S.focusCast, name)
+    end
+end
+
+local function Reco(S, now)
+    local targetOK = S.targetOK and not S.tooClose and S.inRange
+    local side = targetOK and Side(S) or nil
+    local kick = Kick(S)
+    if kick then return "mm_sil", true, kick, nil, side end
+    if not targetOK then return nil end
     local key, urgent, note = Main(S)
     return key, urgent, note, nil, side
 end
@@ -333,6 +367,7 @@ args.hunMmArcane = { type = "select", order = 4, name = LF("Arkaner Schuss"),
     desc = LF("Automatisch (simc): mit Verbessertem Arkanen Schuss, ohne Glyphe des Zuverlässigen Schusses oder unter 600 Rüstungsdurchschlag-Wertung; in der Bewegung immer."),
     values = function() return { auto = L("automatisch"), always = L("immer"), moving = L("nur in Bewegung"), never = L("nie") } end }
 args.hunMmSilencing = { type = "select", order = 5, name = function() return SN(MID.sil) or "?" end,
+    desc = LF("Kick-Knopf: wirkt das Ziel oder der Fokus (Shift-Klick) etwas Unterbrechbares, leuchtet er rot. Schaden: zusätzlich auf Abklingzeit als Nebenleuchten."),
     values = function() return { damage = L("Schaden (auf Abklingzeit)"), interrupt = L("nur Unterbrechen"), off = L("AUS") } end }
 args.hunMmTrueshot = { type = "toggle", order = 6, width = "full",
     name = function() return (SN(MID.tsa) or "?") .. ": " .. L("Aura in der Buffleiste") end,
@@ -370,7 +405,7 @@ local spec = {
     key = "mm",
     buttons = {
         { "mm_chim", "Chim", MID.chim, "[@target,harm,nodead]" },
-        { "mm_sil", "Silence", MID.sil, "[@target,harm,nodead]" },
+        { "mm_sil", "Kick", MID.sil, "[mod:shift,@focus,harm,nodead][@target,harm,nodead]" },
         { "mm_ready", "Ready", MID.ready },
     },
     set = { "auto", "mark", "serpent", "kill", "mm_chim", "aimed", "multi", "arcane", "steady", "mm_sil", "kc", "rf", "mm_ready", "volley", "pot", "md", "fd" },
