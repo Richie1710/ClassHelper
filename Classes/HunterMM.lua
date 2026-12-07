@@ -6,11 +6,16 @@
 --
 -- Priority (SimulationCraft WotLK, sc_hunter.cpp commit 21094a5 of 2010-04-17, TREE_MARKSMANSHIP; where SimC is
 -- silent: wowsims "MM (Advanced)" and the guides of the time):
---   0. Kick (Silencing Shot, off the GCD, urgent): the target casts or channels something interruptible, else
---      the focus does (hostile, alive, Silencing Shot in range of it; the note says "Shift-click" because the
---      button's macro hits the focus only with Shift). Option hunMmSilencing: damage | interrupt | off.
+--   0. Kick (Silencing Shot, off the GCD, urgent): the target casts or channels something interruptible -> the
+--      Kick replaces the GCD shot. Else, in combat only, the focus does (hostile, alive, Silencing Shot in range
+--      of it; the note says "Shift-click" because the button's macro hits the focus only with Shift) -> the Kick
+--      glows red NEXT to the rotation, which stays the main recommendation (Silencing Shot is off the GCD, and a
+--      focus the player does not want to interrupt, or one immune to it, must not hide the rotation for the whole
+--      cast); without a usable target (none, too close, out of range) it is the main recommendation.
+--      Option hunMmSilencing: damage | interrupt | off.
 --   1. AoE (option, or automatically with hunMmVolleyCount hostile units hit within 4 s), standing: Kill Shot below
---      20 %, Multi-Shot, Volley
+--      20 %, Multi-Shot, Volley. This block always returns (Volley is nearly always usable), so Readiness is never
+--      recommended at the Volley threshold; SimC has no AoE list, the reset is for single-target burst.
 --   2. Hunter's Mark when no mark is on the target (shared rule M.HunMarkWanted)
 --   3. Serpent Sting only while my own sting is missing (Chimera Shot renews it) and the target lives >= 8 s
 --   4. Kill Shot at <= 20 % target health
@@ -18,7 +23,8 @@
 --   6. Multi-Shot instead of Aimed Shot with hunMmMultiCount hostile units (they share the cooldown)
 --   7. Aimed Shot (without the talent: Multi-Shot)
 --   8. Readiness (SimC "readiness,wait_for_rapid_fire=1": only while the Rapid Fire buff is up) when Rapid Fire
---      was used (buff up AND its cooldown running, i.e. not already reset) and Chimera and Aimed are spent
+--      was used (buff up AND its cooldown running, i.e. not already reset), the target lives long enough for the
+--      second Rapid Fire (same rule as Rapid Fire itself: >= 12 s or a boss), and Chimera and Aimed are spent
 --      (> 5 s cooldown left, or not learned), or at the latest when Rapid Fire ends within 3 s. It sits right
 --      after the big shots, ahead of Arcane and Steady Shot: the reset is worth most right after Chimera and
 --      Aimed were fired, and a ready Kill Shot / Chimera / Aimed still goes first. Up to 4.4 it stood behind
@@ -178,7 +184,7 @@ end
 -- Name of the interruptible spell the unit casts or channels (hostile, alive), nil otherwise. 3.3.5:
 -- UnitCastingInfo returns notInterruptible as its 9th value, UnitChannelInfo as its 8th; only a boolean or
 -- a non-zero number counts as "not interruptible" (as in the priest module).
-function M.HunMmInterruptible(u)
+local function Interruptible(u)
     if not UnitExists(u) or UnitIsDead(u) or not UnitCanAttack("player", u) then return nil end
     local name, _, _, _, _, _, _, _, ni = UnitCastingInfo(u)
     if not name then name, _, _, _, _, _, _, ni = UnitChannelInfo(u) end
@@ -201,9 +207,11 @@ local function State(S, now)
     S.arcaneSimc, S.arp = M.HunMmArcaneSimc(now)
     S.boss = S.targetOK and (UnitClassification("target") == "worldboss" or UnitLevel("target") == -1) or false
     S.tsaUp = M.HasAura({ MID.tsa }) and true or false
-    S.targetCast = S.targetOK and M.HunMmInterruptible("target") or nil
+    S.targetCast = S.targetOK and Interruptible("target") or nil
     S.targetCasting = S.targetCast ~= nil
-    S.focusCast = not (UnitExists("target") and UnitIsUnit("focus", "target")) and M.HunMmInterruptible("focus") or nil
+    -- the focus only matters in combat and with the Kick on; it equals the target -> the target's rule decides
+    S.focusCast = M.cfg.hunMmSilencing ~= "off" and S.inCombat and not (UnitExists("target") and UnitIsUnit("focus", "target"))
+        and Interruptible("focus") or nil
 end
 
 -- -----------------------------------------------------------------------------------------------
@@ -223,7 +231,7 @@ end
 
 -- See priority 8 in the header: Rapid Fire used (buff up, cooldown running), big shots spent or RF ending.
 local function ReadinessWanted(S)
-    if not S.rfUp or not M.HunKnows(MID.ready) or not Ready(S, MID.ready) then return false end
+    if not S.rfUp or not LivesLong(S, M.HUN_MM_CD_TTD) or not M.HunKnows(MID.ready) or not Ready(S, MID.ready) then return false end
     if S.rfCd <= M.HUN_LOOKAHEAD then return false end
     local spent = (not M.HunKnows(MID.chim) or S.chimCd > M.HUN_MM_READY_SPENT) and (not M.HunKnows("aimed") or S.aimedCd > M.HUN_MM_READY_SPENT)
     return spent or S.rfRemain < M.HUN_MM_READY_RF_END
@@ -270,25 +278,31 @@ local function Side(S)
 end
 
 -- Kick: the target first (plain click), else the focus (Shift-click; Silencing Shot in range of the focus).
+-- Returns the note and whether it is the focus.
 local function Kick(S)
     if M.cfg.hunMmSilencing == "off" then return nil end
     local name = SN(MID.sil) or "?"
     if S.targetCast and Ready(S, MID.sil) then
-        return string.format(L("Ziel wirkt %s: %s"), S.targetCast, name)
+        return string.format(L("Ziel wirkt %s: %s"), S.targetCast, name), false
     end
     if S.focusCast and M.HunReady(S, MID.sil, "focus") then
-        return string.format(L("Fokus %s wirkt %s: %s (Shift-Klick)"), UnitName("focus") or "?", S.focusCast, name)
+        return string.format(L("Fokus %s wirkt %s: %s (Shift-Klick)"), UnitName("focus") or "?", S.focusCast, name), true
     end
 end
 
 local function Reco(S, now)
     local targetOK = S.targetOK and not S.tooClose and S.inRange
     local side = targetOK and Side(S) or nil
-    local kick = Kick(S)
-    if kick then return "mm_sil", true, kick, nil, side end
-    if not targetOK then return nil end
-    local key, urgent, note = Main(S)
-    return key, urgent, note, nil, side
+    local kick, onFocus = Kick(S)
+    if kick and not onFocus then return "mm_sil", true, kick, nil, side end
+    local key, urgent, note
+    if targetOK then key, urgent, note = Main(S) end
+    if not kick then return key, urgent, note, nil, side end
+    -- focus Kick: urgent side glow next to the rotation (replacing a damage glow), main key only without one
+    if not key then return "mm_sil", true, kick, nil, side end
+    local out = { { "mm_sil", "urgent" } }
+    for _, e in ipairs(side or {}) do if e[1] ~= "mm_sil" then out[#out + 1] = e end end
+    return key, urgent, note and (note .. " | " .. kick) or kick, nil, out
 end
 
 -- -----------------------------------------------------------------------------------------------

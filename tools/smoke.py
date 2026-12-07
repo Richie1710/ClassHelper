@@ -4691,16 +4691,27 @@ check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, SIL), "target casts:
 CASTING.target = { "Frostbolt", 0, 3000000, true }; k = reco(); check(k ~= "mm_sil", "not interruptible: no interrupt: " .. tostring(k))
 CASTING.target = nil
 CHANNELS.target = { "Kanal", 0, 3000000 }; k = reco(); check(k == "mm_sil" and st("mm_sil") == "urgent", "target channels: Kick urgent: " .. tostring(k)); CHANNELS = {}
--- the focus casts (target does not): Kick urgent, the note names the focus and Shift
+-- the focus casts (target does not): Kick as an urgent side glow, the rotation stays the main recommendation
+-- (Silencing Shot is off the GCD); the note names the focus and Shift
 FOCUS = { name = "Caster", hostile = true, guid = "GUID-focus" }; CASTING.focus = { "Furcht", 0, 3000000 }
-k, n = reco(); check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, "Caster") and has(n, "Furcht") and has(n, M.L("Shift")), "focus casts: Kick urgent, Shift note: " .. tostring(k) .. " / " .. n)
-RANGE.focus = 0; k = reco(); check(k ~= "mm_sil", "focus out of range: no Kick: " .. tostring(k)); RANGE = {}
-CASTING.focus = { "Furcht", 0, 3000000, true }; k = reco(); check(k ~= "mm_sil", "focus spell not interruptible: no Kick: " .. tostring(k))
-CASTING.focus = { "Furcht", 0, 3000000 }; FOCUS.hostile = false; k = reco(); check(k ~= "mm_sil", "friendly focus: no Kick: " .. tostring(k))
-FOCUS.hostile = true; FOCUS.dead = true; k = reco(); check(k ~= "mm_sil", "dead focus: no Kick: " .. tostring(k))
+k, n = reco(); check(k == "steady" and st("mm_sil") == "urgent" and has(n, "Caster") and has(n, "Furcht") and has(n, M.L("Shift")), "focus casts: Steady stays, Kick urgent beside it, Shift note: " .. tostring(k) .. " / " .. tostring(st("mm_sil")) .. " / " .. n)
+-- no target: the focus Kick is the main recommendation
+NOTARGET = true; FireEvent("PLAYER_TARGET_CHANGED"); k, n = reco(); check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, "Caster") and has(n, M.L("Shift")), "no target, focus casts: Kick urgent: " .. tostring(k) .. " / " .. n)
+NOTARGET = nil; FireEvent("PLAYER_TARGET_CHANGED")
+-- the target casts too but is out of range: the focus takes the Kick
+RANGE.target = 0; CASTING.target = { "Frostbolt", 0, 3000000 }; k, n = reco()
+check(k == "mm_sil" and st("mm_sil") == "urgent" and has(n, "Caster") and has(n, "Furcht") and has(n, M.L("Shift")), "target out of range casts, focus casts: Kick on the focus: " .. tostring(k) .. " / " .. n)
+RANGE = {}; CASTING.target = nil
+-- out of combat: no focus Kick (a focused caster fighting another group)
+INCOMBAT = false; k, n = reco(); check(k ~= "mm_sil" and st("mm_sil") ~= "urgent" and not has(n, "Caster"), "out of combat, focus casts: no Kick: " .. tostring(k) .. " / " .. tostring(st("mm_sil"))); INCOMBAT = true
+RANGE.focus = 0; k = reco(); check(k ~= "mm_sil" and st("mm_sil") ~= "urgent", "focus out of range: no Kick: " .. tostring(k)); RANGE = {}
+CASTING.focus = { "Furcht", 0, 3000000, true }; k = reco(); check(k ~= "mm_sil" and st("mm_sil") ~= "urgent", "focus spell not interruptible: no Kick: " .. tostring(k))
+CASTING.focus = { "Furcht", 0, 3000000 }; FOCUS.hostile = false; k = reco(); check(k ~= "mm_sil" and st("mm_sil") ~= "urgent", "friendly focus: no Kick: " .. tostring(k))
+FOCUS.hostile = true; FOCUS.dead = true; k = reco(); check(k ~= "mm_sil" and st("mm_sil") ~= "urgent", "dead focus: no Kick: " .. tostring(k))
 FOCUS.dead = nil; CASTING.target = { "Frostbolt", 0, 3000000 }; k, n = reco(); check(k == "mm_sil" and has(n, "Frostbolt") and not has(n, M.L("Shift")), "target and focus cast: the target first: " .. n)
 MH.db.profile.hunMmSilencing = "off"; k = reco(); check(k ~= "mm_sil", "option off: no Kick: " .. tostring(k)); MH.db.profile.hunMmSilencing = "damage"
 MH.db.profile.hunMmSilencing = "interrupt"; k = reco(); check(k == "mm_sil", "option interrupt only: Kick: " .. tostring(k)); MH.db.profile.hunMmSilencing = "damage"
+CASTING.target = nil; MH.db.profile.hunMmSilencing = "off"; reco(); check(M.hunState.focusCast == nil, "option off: the focus cast is not even read"); MH.db.profile.hunMmSilencing = "damage"
 FOCUS = nil; CASTING = {}
 -- off the GCD: side glows (Silencing as damage, Kill Command, Rapid Fire)
 k = reco(); check(k == "steady" and st("mm_sil") == "glow", "Silencing Shot ready: side glow")
@@ -4720,6 +4731,11 @@ cd(ARC, 4, 6); MH.db.profile.hunMmArcane = "auto"
 cd(CHIM, 2, 10); k = reco(); check(k == "steady", "Chimera back soon: no Readiness yet: " .. tostring(k))
 AURAS.player = { aura(61847), aura(19506), aura(3045, 2) }; FireEvent("UNIT_AURA", "player")
 k = reco(); check(k == "mm_ready", "Rapid Fire ends in 2 s: Readiness: " .. tostring(k))
+-- the target dies soon (no boss): no Readiness, the reset would go to waste (Rapid Fire needs >= 12 s, too)
+local ttdFn = M.TargetTTD; M.TargetTTD = function() return 5 end
+k = reco(); check(k ~= "mm_ready", "target dies in 5 s: no Readiness: " .. tostring(k))
+CLASSIFICATION.target = "worldboss"; k = reco(); check(k == "mm_ready", "boss dies in 5 s: Readiness anyway: " .. tostring(k))
+CLASSIFICATION.target = nil; M.TargetTTD = ttdFn
 -- (b) Readiness not learned: never
 KNOWN[23989] = false; k = reco(); check(k ~= "mm_ready", "Readiness not learned: never: " .. tostring(k))
 cd(CHIM, 8, 10); k = reco(); check(k ~= "mm_ready", "Readiness not learned, Chimera/Aimed spent: never: " .. tostring(k)); KNOWN = {}
